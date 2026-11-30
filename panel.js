@@ -1986,6 +1986,37 @@ function ContabilidadTab({ payments, areaDe, caja }) {
   const seg = (opciones, valor, setValor) => h("span", { style: { display: "inline-flex", gap: 4 } }, opciones.map(([v, t]) => h("button", { key: String(v), type: "button", className: "axis-btn", onClick: () => setValor(v), style: { padding: "5px 12px", background: valor === v ? "#12211B" : "#fff", color: valor === v ? "#fff" : "#12211B", border: "1px solid #C9D2CD" } }, t)));
   const color = (n) => n < 0 ? C_BAD : C_GOOD;
   const etiquetaImp = conIva ? "con IVA" : "sin IVA (base)";
+  // Gráfico: barras de ingresos y gastos por mes y línea del resultado (puede ser negativo).
+  const grafico = (() => {
+    const W = 760, H = 230, izq = 56, der = 10, arriba = 12, abajo = 26;
+    const maxV = Math.max(1, ...filas.map((f) => Math.max(f.ingresos, f.gastos, f.resultado)));
+    const minV = Math.min(0, ...filas.map((f) => f.resultado));
+    const y = (v) => arriba + (maxV - v) / (maxV - minV) * (H - arriba - abajo);
+    const paso = (W - izq - der) / 12, bw = Math.min(18, paso * 0.32);
+    const marcas = [0, 0.25, 0.5, 0.75, 1].map((k) => minV + (maxV - minV) * k);
+    const kfmt = (v) => Math.abs(v) >= 1e3 ? `${Math.round(v / 100) / 10} k` : String(Math.round(v));
+    const conDatos = filas.filter((f) => f.ingresos || f.gastos);
+    const puntos = conDatos.map((f) => `${izq + paso * filas.indexOf(f) + paso / 2},${y(f.resultado)}`).join(" ");
+    return h("div", { style: { margin: "4px 0 14px" } },
+      h("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": `Ingresos, gastos y resultado por mes de ${anio}`, style: { display: "block", maxHeight: 260 } },
+        marcas.map((v, i) => h("g", { key: i }, h("line", { x1: izq, x2: W - der, y1: y(v), y2: y(v), stroke: v === 0 ? "#9AA8A1" : "#EDF1EF" }), h("text", { x: izq - 6, y: y(v) + 4, textAnchor: "end", fontSize: 10, fill: C_MUTED }, kfmt(v)))),
+        h("line", { x1: izq, x2: W - der, y1: y(0), y2: y(0), stroke: "#9AA8A1" }),
+        filas.map((f, i) => {
+          const cx = izq + paso * i + paso / 2;
+          return h("g", { key: f.ym, style: { cursor: "pointer" }, onClick: () => setMesSel(f.ym) },
+            h("title", null, `${f.nombre}: ingresos ${eurC(f.ingresos)} · gastos ${eurC(f.gastos)} · resultado ${eurC(f.resultado)}`),
+            h("rect", { x: cx - paso / 2, y: arriba, width: paso, height: H - arriba - abajo, fill: f.ym === mesSel ? "#F4F7F5" : "transparent" }),
+            f.ingresos > 0 && h("rect", { x: cx - bw - 1, y: y(f.ingresos), width: bw, height: y(0) - y(f.ingresos), rx: 2, fill: "#2E7D4F" }),
+            f.gastos > 0 && h("rect", { x: cx + 1, y: y(f.gastos), width: bw, height: y(0) - y(f.gastos), rx: 2, fill: "#B23A3A" }),
+            h("text", { x: cx, y: H - 8, textAnchor: "middle", fontSize: 11, fill: C_MUTED }, f.nombre));
+        }),
+        conDatos.length > 1 && h("polyline", { points: puntos, fill: "none", stroke: "#12211B", strokeWidth: 2 }),
+        conDatos.map((f) => h("circle", { key: f.ym, cx: izq + paso * filas.indexOf(f) + paso / 2, cy: y(f.resultado), r: 3.5, fill: f.resultado < 0 ? C_BAD : "#12211B" }))),
+      h("div", { style: { display: "flex", gap: 16, fontSize: 12, color: C_MUTED, flexWrap: "wrap" } },
+        h("span", null, h("span", { style: { display: "inline-block", width: 10, height: 10, background: "#2E7D4F", borderRadius: 2, marginRight: 5 } }), "Ingresos"),
+        h("span", null, h("span", { style: { display: "inline-block", width: 10, height: 10, background: "#B23A3A", borderRadius: 2, marginRight: 5 } }), "Gastos"),
+        h("span", null, h("span", { style: { display: "inline-block", width: 14, height: 2, background: "#12211B", marginRight: 5, verticalAlign: "middle" } }), "Resultado del mes")));
+  })();
 
   return h("div", { style: { padding: "14px 22px 30px", display: "grid", gap: 16 } },
     h("div", { style: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" } },
@@ -1999,6 +2030,7 @@ function ContabilidadTab({ payments, areaDe, caja }) {
     h("section", { style: box },
       h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
         [["Ingresos cobrados", tot("ingresos"), C_INK], ["Gastos", tot("gastos"), C_INK], ["Resultado", tot("resultado"), color(tot("resultado"))], ["IVA a pagar (rep. − sop.)", tot("ivaRep") - tot("ivaSop"), C_INK]].map(([t, v, c]) => h("div", { key: t }, h("div", { style: { fontSize: 12, color: C_MUTED } }, t, " \xB7 ", anio), h("div", { className: "axis-display", style: { fontSize: 28, fontWeight: 700, color: c } }, eurC(v))))),
+      grafico,
       h("div", { style: { overflowX: "auto" } }, h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
         h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes"), h("th", { style: th }, "Ingresos"), h("th", { style: th }, "Gastos"), h("th", { style: th }, "Resultado"), h("th", { style: th }, "Acumulado"), h("th", { style: th }, "IVA repercutido"), h("th", { style: th }, "IVA soportado"), h("th", { style: th }, "IVA neto"))),
         h("tbody", null, filas.map((f) => h("tr", { key: f.ym, onClick: () => setMesSel(f.ym), style: { cursor: "pointer", background: f.ym === mesSel ? "#F4F7F5" : void 0 }, title: "Ver el detalle del mes" },
