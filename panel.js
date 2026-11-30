@@ -572,10 +572,11 @@ function productOf(conceptRaw, fallbackCat) {
   }
   // Pack de iniciación: el concepto dice lo que incluye, p. ej. "(ASS + 3 EP)" =
   // valoración (asesoramiento) de 100 € + 3 sesiones de EP; "(3 EP)" = solo las sesiones.
-  if (t.includes("iniciacion") && t.includes("mes")) {
-    const ep = num(/(\d+)\s*ep\b/);
+  // También «Iniciación - 3 SESIONES ENTRENAMIENTO PERSONAL» (= 3 EP, sin asesoramiento).
+  if (t.includes("iniciacion") && (t.includes("mes") || /\d+\s*sesiones\b/.test(t))) {
+    const ep = num(/(\d+)\s*ep\b/) || num(/(\d+)\s*sesiones\b/);
     const ass = /\bass\b/.test(t);
-    return { familia: "Entrenamiento personal", nombre: `Iniciación · Mes 1 (${ass ? "ASS + " : ""}${ep || "?"} EP)`, sesiones: ep ? ep + (ass ? 1 : 0) : null, iniciacion: ep ? { ep, ass } : null };
+    return { familia: "Entrenamiento personal", nombre: `Iniciación${t.includes("mes") ? " · Mes 1" : ""} (${ass ? "ASS + " : ""}${ep || "?"} EP)`, sesiones: ep ? ep + (ass ? 1 : 0) : null, iniciacion: ep ? { ep, ass } : null };
   }
   if (t.includes("performance")) return { familia: "Grupos", nombre: "Performance Group", sesiones: num(/\((\d+)\s*sesion/) || 8, sesionesFijas: !!num(/\((\d+)\s*sesion/) };
   if (t.includes("valoraci") && area === "Nutrición") return { familia: "Nutrición", nombre: "Valoración inicial · Nutrición", sesiones: 1 };
@@ -597,6 +598,12 @@ function productOf(conceptRaw, fallbackCat) {
   // Viaje: servicio único de una sesión de EP o de fisio, siempre con IVA.
   if (t.includes("viaje")) return { familia: "Viaje", nombre: "Viaje", sesiones: 1 };
   if (t.includes("online")) return { familia: "Online", nombre: "Sesión online", sesiones: 1 };
+  // «3 sesiones de …» sin la palabra bono/pack: es un bono de N sesiones, no una suelta.
+  const nSes = num(/(\d+(?:[.,]\d+)?)\s*sesiones\b/);
+  if (nSes > 1) {
+    const fam = area || "Entrenamiento personal";
+    return { familia: fam, nombre: `Bono ${nSes} sesiones · ${area || "sin especificar"}`, sesiones: nSes };
+  }
   if (t.includes("individual") || t.includes("sesion")) {
     const fam = area || "Entrenamiento personal";
     const seg = t.includes("seguimiento") ? "Seguimiento" : "Sesión individual";
