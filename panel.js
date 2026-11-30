@@ -875,6 +875,10 @@ function creditFamily(pr) {
 }
 const PRECIO_ASS_INICIACION = 100;
 const PRECIO_SESION_PG = 45;
+// Correcciones a mano: id del pago de AimHarder → sesiones que incluye de verdad.
+const SESIONES_REALES = {
+  "14446664": 5 // Iván Reche, «Bono 4 sesiones - FISIOTERAPIA» de 235 € (29/09/2026): en realidad era de 5 (5 × 47 €)
+};
 const PREFS_CREDITO = {
   "Fisioterapia": [(c) => c.fam === "Fisioterapia", (c) => c.generic, (c) => c.fam === "Viaje"],
   "Entrenamiento personal": [(c) => c.fam === "Entrenamiento personal", (c) => c.fam === "Online", (c) => c.fam === "Viaje"],
@@ -946,6 +950,8 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
     // Performance Group sin número de sesiones en el concepto: a 45 € la sesión
     // (360 € = 8). Así una sesión suelta de 45 € no cuenta como un bono de 8.
     if (fam === "Performance Group" && !pr.sesionesFijas && p.amt > 0) pr = { ...pr, sesiones: Math.max(1, Math.round(p.amt / PRECIO_SESION_PG)) };
+    // Pagos cuyo concepto dice un número de sesiones distinto del real.
+    if (SESIONES_REALES[String(p.id)]) pr = { ...pr, sesiones: SESIONES_REALES[String(p.id)] };
     if (!fam || !pr.sesiones || !(p.amt > 0)) continue;
     if (!key) continue;
     const list = credits.get(key) || [];
