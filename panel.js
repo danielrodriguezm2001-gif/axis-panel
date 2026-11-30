@@ -575,7 +575,8 @@ function productOf(conceptRaw, fallbackCat) {
   // También «Iniciación - 3 SESIONES ENTRENAMIENTO PERSONAL» (= 3 EP, sin asesoramiento).
   if (t.includes("iniciacion") && (t.includes("mes") || /\d+\s*sesiones\b/.test(t))) {
     const ep = num(/(\d+)\s*ep\b/) || num(/(\d+)\s*sesiones\b/);
-    const ass = /\bass\b/.test(t);
+    // El pack «Mes 1» (280 €) siempre incluye la valoración inicial, lo diga o no el concepto.
+    const ass = /\bass\b/.test(t) || t.includes("mes");
     return { familia: "Entrenamiento personal", nombre: `Iniciación${t.includes("mes") ? " · Mes 1" : ""} (${ass ? "ASS + " : ""}${ep || "?"} EP)`, sesiones: ep ? ep + (ass ? 1 : 0) : null, iniciacion: ep ? { ep, ass } : null };
   }
   if (t.includes("performance")) return { familia: "Grupos", nombre: "Performance Group", sesiones: num(/\((\d+)\s*sesion/) || 8, sesionesFijas: !!num(/\((\d+)\s*sesion/) };
