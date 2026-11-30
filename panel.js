@@ -879,6 +879,12 @@ const PRECIO_SESION_PG = 45;
 const SESIONES_REALES = {
   "14446664": 5 // Iván Reche, «Bono 4 sesiones - FISIOTERAPIA» de 235 € (29/09/2026): en realidad era de 5 (5 × 47 €)
 };
+// Clientes que ya tenían sesiones pagadas de antes: sus sesiones sin bono hasta esa
+// fecha no se marcan como «sin bono» ni como pendientes (valen 0 €).
+const PERDONADAS = {
+  "gemma sanmarti": "2026-09-30",
+  "husa vallecillos": "2026-08-31"
+};
 const PREFS_CREDITO = {
   "Fisioterapia": [(c) => c.fam === "Fisioterapia", (c) => c.generic, (c) => c.fam === "Viaje"],
   "Entrenamiento personal": [(c) => c.fam === "Entrenamiento personal", (c) => c.fam === "Online", (c) => c.fam === "Viaje"],
@@ -1083,6 +1089,8 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
             dualVista.delete(resolve(cl) + "|" + s.date);
           }
         }
+      } else if (PERDONADAS[normName(cl)] && s.date <= PERDONADAS[normName(cl)]) {
+        rows.push({ date: s.date, start: s.start, sid: s.id, coach, tipo, client: cl, value: 0, origen: "Bono anterior (ya pagado)", seller: null, sinBono: false, perdonada: true });
       } else {
         rows.push({ date: s.date, start: s.start, sid: s.id, coach, tipo, client: cl, value: 0, origen: "Sin bono", seller: null, sinBono: true });
       }
@@ -1207,7 +1215,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
     return !!v && sessions.some((o) => o.id !== v.id && o.date === v.date && sessionTypeOf(o.title) === "Valoración inicial" && personKeyOfSession(o, coaches) !== k && toMin(o.start) < toMin(v.end) && toMin(v.start) < toMin(o.end));
   };
   for (const r of ledger) {
-    if (r.coach !== k) continue;
+    if (r.coach !== k || r.perdonada) continue;
     let pct = cfg.pct[r.tipo];
     if (pct == null) continue;
     const mesSesion = (r.date || "").slice(0, 7);
