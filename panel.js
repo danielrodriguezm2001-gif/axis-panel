@@ -1802,6 +1802,271 @@ function TodosLosCobros({ payments, areaDe, month, creditos }) {
         h("button", { type: "button", className: "axis-btn ghost", onClick: () => setMostrar(lista.length) }, "Ver todos"))));
 }
 
+// ---------- Contabilidad: ingresos cobrados − gastos, con y sin IVA, con o sin efectivo
+// IVA de un cobro según las reglas del panel: fisioterapia, nutrición, psicología y la
+// valoración inicial suelta (también la dual) van al 0 %; el pack de iniciación (con EP) y el
+// Viaje al 21 %; el resto (entrenamiento, Axis Club, Performance Group…) al 21 %.
+function ivaDeCobro(p, areaDe) {
+  const pr = productOf(p.co, p.cat);
+  if (pr.familia === "Viaje") return 0.21;
+  if (pr.iniciacion) return 0.21;
+  if (pr.familia === "Valoraci\xF3n") return 0;
+  const serv = Array.isArray(p.servicios) ? p.servicios.filter((l) => l && l.fam) : [];
+  if (serv.length && serv.every((l) => l.fam === "Valoraci\xF3n inicial")) return 0;
+  const a = areaDe(p).area;
+  return a === "Fisioterapia" || a === "Nutrici\xF3n" || a === "Psicolog\xEDa" ? 0 : 0.21;
+}
+const CATEGORIAS_CONTA = ["Alquiler", "Suministros (luz, agua, internet)", "Material y equipamiento", "Mantenimiento y limpieza", "Pagos a entrenadores", "N\xF3minas y Seguridad Social", "Seguros", "Gestor\xEDa y asesor\xEDa", "Software y suscripciones", "Marketing y publicidad", "Formaci\xF3n", "Impuestos y tasas", "Bancos y comisiones", "Otros"];
+const FORMAS_GASTO = [["banco", "Transferencia / banco"], ["tarjeta", "Tarjeta"], ["domiciliado", "Domiciliado"], ["efectivo", "Efectivo"]];
+const MESES_C = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
+// Gastos de empresa (conta_gastos) y gastos en efectivo de la Caja (caja_gastos), en tiempo real.
+function useContaGastos(caja) {
+  const [gastos, setGastos] = useState([]);
+  const [cajaGastos, setCajaGastos] = useState([]);
+  const [error, setError] = useState("");
+  const [cargado, setCargado] = useState(false);
+  const sb = window.__cajaSb;
+  const listo = !!sb && caja.estado === "ok";
+  const cargar = async () => {
+    if (!listo) return;
+    try {
+      const [a, b] = await Promise.all([
+        sb.from("conta_gastos").select("*").order("fecha", { ascending: false }).range(0, 4999),
+        sb.from("caja_gastos").select("*").order("fecha", { ascending: false }).range(0, 4999)
+      ]);
+      if (a.error) throw a.error;
+      if (b.error) throw b.error;
+      setGastos(a.data || []);
+      setCajaGastos(b.data || []);
+      setError("");
+      setCargado(true);
+    } catch (e) {
+      setError("No se han podido leer los gastos (" + (e.message || e) + ").");
+    }
+  };
+  useEffect(() => {
+    if (!listo) return;
+    cargar();
+    let t = null;
+    const refrescar = () => {
+      clearTimeout(t);
+      t = setTimeout(cargar, 250);
+    };
+    const canal = sb.channel("axis-conta").on("postgres_changes", { event: "*", schema: "public", table: "conta_gastos" }, refrescar).on("postgres_changes", { event: "*", schema: "public", table: "caja_gastos" }, refrescar).subscribe();
+    return () => {
+      clearTimeout(t);
+      sb.removeChannel(canal);
+    };
+  }, [listo]);
+  const api = {
+    async guardar(d, id) {
+      if (!caja.puedeEditar) throw new Error("Tu usuario solo puede ver la contabilidad.");
+      const total = Math.round(d.total * 100);
+      const rate = Number(d.iva) || 0;
+      const base = Math.round(total / (1 + rate / 100));
+      const fila = { fecha: d.fecha, concepto: d.concepto.trim(), proveedor: d.proveedor.trim(), categoria: d.categoria, base_cents: base, iva_rate: rate, iva_cents: total - base, total_cents: total, forma_pago: d.forma_pago, factura: d.factura.trim(), archivo_url: d.archivo_url.trim(), notas: d.notas.trim(), updated_at: (/* @__PURE__ */ new Date()).toISOString() };
+      const r = id ? await sb.from("conta_gastos").update(fila).eq("id", id) : await sb.from("conta_gastos").insert({ ...fila, creado_por: caja.sesion && caja.sesion.user ? caja.sesion.user.email : null });
+      if (r.error) throw r.error;
+      await cargar();
+    },
+    async borrar(id) {
+      const r = await sb.from("conta_gastos").delete().eq("id", id);
+      if (r.error) throw r.error;
+      await cargar();
+    }
+  };
+  return { listo, cargado, gastos, cajaGastos, error, api };
+}
+
+function ContabilidadTab({ payments, areaDe, caja }) {
+  const h = React.createElement;
+  const conta = useContaGastos(caja);
+  const hoy = todayISO();
+  const [anio, setAnio] = useState(hoy.slice(0, 4));
+  const [conIva, setConIva] = useState(true);
+  const [sinEfectivo, setSinEfectivo] = useState(false);
+  const [mesSel, setMesSel] = useState(hoy.slice(0, 7));
+  const vacio = () => ({ fecha: todayISO(), concepto: "", proveedor: "", categoria: CATEGORIAS_CONTA[0], total: "", iva: "21", forma_pago: "banco", factura: "", archivo_url: "", notas: "" });
+  const [form, setForm] = useState(vacio);
+  const [editId, setEditId] = useState(null);
+  const [msg, setMsg] = useState({ ok: true, t: "" });
+  const [busy, setBusy] = useState(false);
+
+  // Movimientos: ingresos cobrados y gastos, cada uno con su base, IVA y total.
+  const movs = useMemo(() => {
+    const m = [];
+    for (const p of payments) {
+      if (p.st !== "fin" || !(p.amt > 0) || !p.d) continue;
+      const rate = ivaDeCobro(p, areaDe);
+      const base = p.amt / (1 + rate);
+      m.push({ tipo: "in", fecha: p.d, total: p.amt, base, iva: p.amt - base, efectivo: p.met === "efectivo", area: areaDe(p).area, concepto: p.co || p.cat, quien: p.cl });
+    }
+    for (const g of conta.gastos) m.push({ tipo: "out", fecha: g.fecha, total: g.total_cents / 100, base: g.base_cents / 100, iva: g.iva_cents / 100, efectivo: g.forma_pago === "efectivo", cat: g.categoria, concepto: g.concepto, quien: g.proveedor, g });
+    for (const g of conta.cajaGastos) {
+      if (g.estado && g.estado !== "pagado") continue;
+      m.push({ tipo: "out", fecha: g.fecha, total: g.total_cents / 100, base: g.base_cents / 100, iva: g.iva_cents / 100, efectivo: true, cat: g.categoria, concepto: g.concepto, quien: g.proveedor, caja: true });
+    }
+    return m;
+  }, [payments, areaDe, conta.gastos, conta.cajaGastos]);
+  const visibles = movs.filter((x) => !sinEfectivo || !x.efectivo);
+  const imp = (x) => conIva ? x.total : x.base;
+
+  // Tabla por mes del año elegido + acumulado
+  const filas = MESES_C.map((nombre, i) => {
+    const ym = `${anio}-${String(i + 1).padStart(2, "0")}`;
+    const del = visibles.filter((x) => x.fecha.startsWith(ym));
+    const ing = del.filter((x) => x.tipo === "in"), gas = del.filter((x) => x.tipo === "out");
+    const s = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
+    return { ym, nombre, ingresos: s(ing, imp), gastos: s(gas, imp), ivaRep: s(ing, (x) => x.iva), ivaSop: s(gas, (x) => x.iva) };
+  });
+  let acum = 0;
+  for (const f of filas) {
+    f.resultado = f.ingresos - f.gastos;
+    acum += f.resultado;
+    f.acumulado = acum;
+  }
+  const tot = (k) => filas.reduce((a, f) => a + f[k], 0);
+  const trimestres = [0, 1, 2, 3].map((q) => {
+    const fs = filas.slice(q * 3, q * 3 + 3);
+    const rep = fs.reduce((a, f) => a + f.ivaRep, 0), sop = fs.reduce((a, f) => a + f.ivaSop, 0);
+    return { q: q + 1, rep, sop, neto: rep - sop };
+  });
+
+  // Detalle del mes elegido
+  const delMes = visibles.filter((x) => x.fecha.startsWith(mesSel));
+  const ingMes = {};
+  for (const x of delMes.filter((x2) => x2.tipo === "in")) {
+    const k = ingMes[x.area] = ingMes[x.area] || { n: 0, total: 0, base: 0, iva: 0 };
+    k.n += 1;
+    k.total += x.total;
+    k.base += x.base;
+    k.iva += x.iva;
+  }
+  const gasMes = delMes.filter((x) => x.tipo === "out").sort((a, b) => b.fecha.localeCompare(a.fecha));
+
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const enviar = async (ev) => {
+    ev.preventDefault();
+    const total = parseFloat(String(form.total).replace(",", "."));
+    if (!form.concepto.trim() || !(total > 0)) {
+      setMsg({ ok: false, t: "Pon un concepto y un importe mayor que 0." });
+      return;
+    }
+    setBusy(true);
+    try {
+      await conta.api.guardar({ ...form, total }, editId);
+      setMsg({ ok: true, t: editId ? "Gasto actualizado." : "Gasto a\xF1adido." });
+      setForm(vacio());
+      setEditId(null);
+    } catch (e) {
+      setMsg({ ok: false, t: e.message || String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const editar = (g) => {
+    setEditId(g.id);
+    setForm({ fecha: g.fecha, concepto: g.concepto, proveedor: g.proveedor, categoria: g.categoria, total: String(g.total_cents / 100).replace(".", ","), iva: String(g.iva_rate), forma_pago: g.forma_pago, factura: g.factura, archivo_url: g.archivo_url, notas: g.notas });
+    setMsg({ ok: true, t: "" });
+  };
+  const borrar = async (g) => {
+    if (!window.confirm(`\xBFEliminar el gasto \xAB${g.concepto}\xBB de ${eurC(g.total_cents / 100)}?`)) return;
+    try {
+      await conta.api.borrar(g.id);
+    } catch (e) {
+      setMsg({ ok: false, t: e.message || String(e) });
+    }
+  };
+
+  const box = { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 };
+  const th = { padding: "7px 8px", borderBottom: "2px solid #12211B", fontSize: 12, textAlign: "right", whiteSpace: "nowrap" };
+  const td = { padding: "7px 8px", borderBottom: "1px solid #EDF1EF", fontSize: 13, textAlign: "right", whiteSpace: "nowrap" };
+  const lbl = { fontSize: 12, color: C_MUTED, display: "grid", gap: 3 };
+  const seg = (opciones, valor, setValor) => h("span", { style: { display: "inline-flex", gap: 4 } }, opciones.map(([v, t]) => h("button", { key: String(v), type: "button", className: "axis-btn", onClick: () => setValor(v), style: { padding: "5px 12px", background: valor === v ? "#12211B" : "#fff", color: valor === v ? "#fff" : "#12211B", border: "1px solid #C9D2CD" } }, t)));
+  const color = (n) => n < 0 ? C_BAD : C_GOOD;
+  const etiquetaImp = conIva ? "con IVA" : "sin IVA (base)";
+
+  return h("div", { style: { padding: "14px 22px 30px", display: "grid", gap: 16 } },
+    h("div", { style: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" } },
+      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "A\xF1o anterior" }, "←"),
+      h("b", { className: "axis-display", style: { fontSize: 24 } }, anio),
+      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "A\xF1o siguiente" }, "→"),
+      seg([[false, "Todo"], [true, "Sin efectivo"]], sinEfectivo, setSinEfectivo),
+      seg([[true, "Con IVA"], [false, "Sin IVA"]], conIva, setConIva)),
+    !conta.listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver y apuntar los gastos, entra con tu usuario en la pesta\xF1a \xABCaja\xBB. Mientras tanto solo se ven los ingresos."),
+    conta.error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, conta.error),
+    h("section", { style: box },
+      h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
+        [["Ingresos cobrados", tot("ingresos"), C_INK], ["Gastos", tot("gastos"), C_INK], ["Resultado", tot("resultado"), color(tot("resultado"))], ["IVA a pagar (rep. − sop.)", tot("ivaRep") - tot("ivaSop"), C_INK]].map(([t, v, c]) => h("div", { key: t }, h("div", { style: { fontSize: 12, color: C_MUTED } }, t, " \xB7 ", anio), h("div", { className: "axis-display", style: { fontSize: 28, fontWeight: 700, color: c } }, eurC(v))))),
+      h("div", { style: { overflowX: "auto" } }, h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes"), h("th", { style: th }, "Ingresos"), h("th", { style: th }, "Gastos"), h("th", { style: th }, "Resultado"), h("th", { style: th }, "Acumulado"), h("th", { style: th }, "IVA repercutido"), h("th", { style: th }, "IVA soportado"), h("th", { style: th }, "IVA neto"))),
+        h("tbody", null, filas.map((f) => h("tr", { key: f.ym, onClick: () => setMesSel(f.ym), style: { cursor: "pointer", background: f.ym === mesSel ? "#F4F7F5" : void 0 }, title: "Ver el detalle del mes" },
+          h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, f.nombre),
+          h("td", { style: td }, f.ingresos ? eurC(f.ingresos) : "–"),
+          h("td", { style: td }, f.gastos ? eurC(f.gastos) : "–"),
+          h("td", { style: { ...td, fontWeight: 700, color: f.ingresos || f.gastos ? color(f.resultado) : C_MUTED } }, f.ingresos || f.gastos ? eurC(f.resultado) : "–"),
+          h("td", { style: { ...td, color: color(f.acumulado) } }, eurC(f.acumulado)),
+          h("td", { style: { ...td, color: C_MUTED } }, f.ivaRep ? eurC(f.ivaRep) : "–"),
+          h("td", { style: { ...td, color: C_MUTED } }, f.ivaSop ? eurC(f.ivaSop) : "–"),
+          h("td", { style: td }, f.ivaRep || f.ivaSop ? eurC(f.ivaRep - f.ivaSop) : "–"))),
+          h("tr", null, h("td", { style: { ...td, textAlign: "left", fontWeight: 800, borderTop: "2px solid #12211B" } }, "Total"), ...["ingresos", "gastos", "resultado"].map((k) => h("td", { key: k, style: { ...td, fontWeight: 800, borderTop: "2px solid #12211B" } }, eurC(tot(k)))), h("td", { style: { ...td, borderTop: "2px solid #12211B" } }), ...["ivaRep", "ivaSop"].map((k) => h("td", { key: k, style: { ...td, fontWeight: 700, borderTop: "2px solid #12211B" } }, eurC(tot(k)))), h("td", { style: { ...td, fontWeight: 800, borderTop: "2px solid #12211B" } }, eurC(tot("ivaRep") - tot("ivaSop"))))))),
+      h("p", { style: { margin: "10px 0 0", fontSize: 12, color: C_MUTED } }, `Importes ${etiquetaImp}${sinEfectivo ? ", sin los cobros ni los gastos en efectivo" : ", incluido el efectivo"}. Ingresos = lo cobrado (AimHarder, Caja y externos) por fecha de cobro; los pendientes no cuentan. El IVA de los ingresos se calcula con las reglas del panel (21 %; 0 % fisioterapia, nutrici\xF3n, psicolog\xEDa y valoraci\xF3n inicial suelta). Pulsa un mes para ver su detalle.`)),
+    h("section", { style: box },
+      h("h2", { className: "axis-display", style: { margin: "0 0 8px", fontSize: 20, textTransform: "uppercase" } }, `IVA por trimestre \xB7 ${anio}`),
+      h("table", { style: { borderCollapse: "collapse", minWidth: 420 } },
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Trimestre"), h("th", { style: th }, "Repercutido"), h("th", { style: th }, "Soportado"), h("th", { style: th }, "A pagar / (a compensar)"))),
+        h("tbody", null, trimestres.map((t) => h("tr", { key: t.q }, h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, `${t.q}T`), h("td", { style: td }, eurC(t.rep)), h("td", { style: td }, eurC(t.sop)), h("td", { style: { ...td, fontWeight: 700, color: t.neto < 0 ? C_GOOD : C_INK } }, eurC(t.neto)))))),
+      h("p", { style: { margin: "8px 0 0", fontSize: 12, color: C_MUTED } }, "Orientativo (seg\xFAn el filtro de efectivo elegido). La declaraci\xF3n la confirma la gestor\xEDa.")),
+    h("section", { style: box },
+      h("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 } },
+        h("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, `Detalle \xB7 ${monthLabel(mesSel)}`),
+        h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) })),
+      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 18 } },
+        h("div", null,
+          h("h3", { style: { margin: "0 0 6px", fontSize: 15 } }, "Ingresos cobrados"),
+          Object.keys(ingMes).length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED } }, "Sin ingresos este mes.") : h("table", { style: { borderCollapse: "collapse", width: "100%" } },
+            h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Categor\xEDa"), h("th", { style: th }, "Cobros"), h("th", { style: th }, "Base"), h("th", { style: th }, "IVA"), h("th", { style: th }, "Total"))),
+            h("tbody", null, Object.entries(ingMes).sort((a, b) => b[1].total - a[1].total).map(([a, k]) => h("tr", { key: a }, h("td", { style: { ...td, textAlign: "left", fontWeight: 600, color: AREA_COLOR[a] } }, a), h("td", { style: td }, k.n), h("td", { style: td }, eurC(k.base)), h("td", { style: { ...td, color: C_MUTED } }, eurC(k.iva)), h("td", { style: { ...td, fontWeight: 700 } }, eurC(k.total))))))),
+        h("div", null,
+          h("h3", { style: { margin: "0 0 6px", fontSize: 15 } }, "Gastos"),
+          gasMes.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED } }, conta.listo ? "Sin gastos este mes." : "Entra en la Caja para ver los gastos.") : h("div", null, gasMes.map((x, i) => h("div", { key: (x.g && x.g.id) || "c" + i, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13, padding: "6px 0", borderBottom: "1px solid #EDF1EF" } },
+            h("span", { style: { color: C_MUTED, minWidth: 64 } }, fmtDMY(x.fecha)),
+            h("span", { style: { flex: "1 1 160px" } }, h("b", null, x.concepto), x.quien ? ` \xB7 ${x.quien}` : "", h("div", { style: { fontSize: 11, color: C_MUTED } }, x.cat, x.caja ? " \xB7 Caja (efectivo)" : x.efectivo ? " \xB7 efectivo" : "", x.g && x.g.factura ? ` \xB7 Fra. ${x.g.factura}` : "", x.g && Number(x.g.iva_rate) ? ` \xB7 IVA ${x.g.iva_rate} %` : "")),
+            x.g && x.g.archivo_url && h("a", { href: x.g.archivo_url, target: "_blank", rel: "noopener", style: { fontSize: 12, color: "#2563EB" } }, "Factura ↗"),
+            h("b", null, eurC(imp(x))),
+            x.g && caja.puedeEditar && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "2px 8px", fontSize: 12 }, onClick: () => editar(x.g) }, "Editar"),
+            x.g && caja.puedeEditar && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "2px 8px", fontSize: 12, color: C_BAD }, onClick: () => borrar(x.g) }, "Eliminar"))))))),
+    conta.listo && caja.puedeEditar && h("section", { style: box },
+      h("h2", { className: "axis-display", style: { margin: "0 0 10px", fontSize: 20, textTransform: "uppercase" } }, editId ? "Editar gasto" : "A\xF1adir gasto"),
+      h("form", { onSubmit: enviar, style: { display: "grid", gap: 10 } },
+        h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 } },
+          h("label", { style: lbl }, "Fecha", h("input", { type: "date", className: "axis-input", value: form.fecha, onChange: set("fecha"), required: true })),
+          h("label", { style: lbl }, "Concepto", h("input", { className: "axis-input", value: form.concepto, onChange: set("concepto"), required: true, placeholder: "p. ej. Luz noviembre" })),
+          h("label", { style: lbl }, "Proveedor", h("input", { className: "axis-input", value: form.proveedor, onChange: set("proveedor") })),
+          h("label", { style: lbl }, "Categor\xEDa", h("select", { className: "axis-input", value: form.categoria, onChange: set("categoria") }, CATEGORIAS_CONTA.map((c) => h("option", { key: c, value: c }, c)))),
+          h("label", { style: lbl }, "Total con IVA (€)", h("input", { className: "axis-input", inputMode: "decimal", value: form.total, onChange: set("total"), required: true, placeholder: "121,00" })),
+          h("label", { style: lbl }, "IVA (%)", h("select", { className: "axis-input", value: form.iva, onChange: set("iva") }, ["21", "10", "4", "0"].map((v) => h("option", { key: v, value: v }, v + " %")))),
+          h("label", { style: lbl }, "Forma de pago", h("select", { className: "axis-input", value: form.forma_pago, onChange: set("forma_pago") }, FORMAS_GASTO.map(([v, t]) => h("option", { key: v, value: v }, t)))),
+          h("label", { style: lbl }, "N.\xBA de factura", h("input", { className: "axis-input", value: form.factura, onChange: set("factura") })),
+          h("label", { style: lbl }, "Enlace a la factura (Drive)", h("input", { className: "axis-input", type: "url", value: form.archivo_url, onChange: set("archivo_url"), placeholder: "https://drive.google.com/…" })),
+          h("label", { style: lbl }, "Notas", h("input", { className: "axis-input", value: form.notas, onChange: set("notas") }))),
+        (() => {
+          const t = parseFloat(String(form.total).replace(",", "."));
+          if (!(t > 0)) return null;
+          const b = t / (1 + (Number(form.iva) || 0) / 100);
+          return h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Base ", h("b", null, eurC(b)), " + IVA ", h("b", null, eurC(t - b)), " = ", h("b", null, eurC(t)));
+        })(),
+        h("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" } },
+          h("button", { className: "axis-btn primary", type: "submit", disabled: busy }, busy ? "Guardando…" : editId ? "Guardar cambios" : "A\xF1adir gasto"),
+          editId && h("button", { className: "axis-btn ghost", type: "button", onClick: () => {
+            setEditId(null);
+            setForm(vacio());
+          } }, "Cancelar"),
+          msg.t && h("span", { style: { fontSize: 13, color: msg.ok ? C_GOOD : C_BAD } }, msg.t)),
+        h("p", { style: { margin: 0, fontSize: 12, color: C_MUTED } }, "Los gastos en efectivo del d\xEDa a d\xEDa se siguen apuntando en la Caja y aparecen aqu\xED solos. Los gastos se guardan en la misma base de datos que la Caja."))));
+}
+
 function GestionTab({ payments, sessions, coaches, nowMin }) {
   const h = React.createElement;
   const hoy = todayISO();
@@ -2488,7 +2753,7 @@ function AxisPanel() {
     var _a;
     return ((_a = coachOf(s)) == null ? void 0 : _a.name) || s.coachRaw || "\xBFCoach?";
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), /* @__PURE__ */ React.createElement("header", { style: { background: "#12211B", color: "#fff", padding: "18px 22px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("h1", { className: "axis-display", style: { margin: 0, fontSize: 30, fontWeight: 700, textTransform: "uppercase" } }, "Axis \xB7 Panel de salas"), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: "#9DB4A9" } }, "Horarios por sala \xB7 exporta a Google Calendar / Outlook")), /* @__PURE__ */ React.createElement("nav", { style: { marginTop: 10, display: "flex", overflowX: "auto", WebkitOverflowScrolling: "touch" } }, [["horario", "Horario"], ["sesiones", "Sincronizaci\xF3n"], ["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["objetivos", "Objetivos"], ["personas", "Por persona"], ["gestion", "Gesti\xF3n"], ["equipo", "Equipo y salas"]].map(([id, label]) => /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), /* @__PURE__ */ React.createElement("header", { style: { background: "#12211B", color: "#fff", padding: "18px 22px 0" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("h1", { className: "axis-display", style: { margin: 0, fontSize: 30, fontWeight: 700, textTransform: "uppercase" } }, "Axis \xB7 Panel de salas"), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: "#9DB4A9" } }, "Horarios por sala \xB7 exporta a Google Calendar / Outlook")), /* @__PURE__ */ React.createElement("nav", { style: { marginTop: 10, display: "flex", overflowX: "auto", WebkitOverflowScrolling: "touch" } }, [["horario", "Horario"], ["sesiones", "Sincronizaci\xF3n"], ["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["conta", "Contabilidad"], ["objetivos", "Objetivos"], ["personas", "Por persona"], ["gestion", "Gesti\xF3n"], ["equipo", "Equipo y salas"]].map(([id, label]) => /* @__PURE__ */ React.createElement(
     "button",
     {
       key: id,
@@ -2583,7 +2848,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth }), tab === "conta" && React.createElement(ContabilidadTab, { payments, areaDe, caja }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "color",
