@@ -883,7 +883,8 @@ const SESIONES_REALES = {
 // fecha no se marcan como «sin bono» ni como pendientes (valen 0 €).
 const PERDONADAS = {
   "gemma sanmarti": "2026-09-30",
-  "husa vallecillos": "2026-08-31"
+  "husa vallecillos": "2026-08-31",
+  "sergio sanchez": "2026-11-30" // sus sesiones hasta noviembre fueron gratis
 };
 const PREFS_CREDITO = {
   "Fisioterapia": [(c) => c.fam === "Fisioterapia", (c) => c.generic, (c) => c.fam === "Viaje"],
