@@ -1157,7 +1157,7 @@ const ivaDe = (tipo, coach) => tipo === "Fisioterapia" || tipo === "Nutrición" 
 const fmtN = (n) => Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", ",");
 const PCT_100 = { "Entrenamiento personal": 1, "Fisioterapia": 1, "Performance Group": 1, "Valoración inicial": 1 };
 const PAGO_COACH = {
-  marc: { pct: PCT_100, notas: ["The Axis Club no suma en su pago."] },
+  marc: { pct: PCT_100, factura21: ["Fisioterapia", "Valoración inicial"], notas: ["The Axis Club no suma en su pago.", "Fisioterapia y valoración inicial: facturan a Axis con IVA del 21 % incluido en el valor de la sesión. La fisio de un bono de Erik se factura como entrenamiento personal."] },
   erik: { pct: PCT_100, notas: ["The Axis Club no suma en su pago."] },
   marti: {
     pct: { "Nutrición": 0.7, "Fisioterapia": 0.7 },
@@ -1165,6 +1165,8 @@ const PAGO_COACH = {
   },
   sergio: {
     pct: { "Entrenamiento personal": 0.6, "Fisioterapia": 0.6, "Performance Group": 0.6, "Valoración inicial": 0.6 },
+    factura21: ["Fisioterapia", "Valoración inicial"],
+    notas: ["Fisioterapia y valoración inicial: facturan a Axis con IVA del 21 % incluido en el valor de la sesión. La fisio de un bono de Erik se factura como entrenamiento personal."],
     // Valoración con dos entrenadores a la vez (otro coach con una valoración
     // que se solapa en el tiempo): 50 % en lugar del 60 %.
     valoracionCompartida: 0.5,
@@ -1232,12 +1234,15 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
       key = conOtro ? "val|otro" : "val|solo";
       concepto = conOtro ? "Valoración inicial (con otro entrenador)" : "Valoración inicial (solo)";
     }
-    const iva = ivaFila(r, k);
+    // Marc y Sergio facturan a Axis la fisio y la valoración con el 21 % incluido.
+    const iva = (cfg.factura21 || []).includes(r.tipo) ? 0.21 : ivaFila(r, k);
+    // Fisio de un bono de Erik dada por otro: se factura como entrenamiento personal.
+    if (cfg.factura21 && r.tipo === "Fisioterapia" && r.seller === "erik") { key = "Entrenamiento personal"; concepto = "Entrenamiento personal"; }
     const base = r.value / (1 + iva);
     const pago = base * pct;
     // Con IVA: cada sesión con el suyo (fisio, nutrición y valoración suelta al 0 %).
     const pagoIva = pago * (1 + iva);
-    const fila = { date: r.date, start: r.start, tipo: key.startsWith("val|") ? concepto : r.tipo, quien: r.client, origen: r.origen, base, pago, cobro: r.cobro || null, met: r.cmet || "", sinBono: r.sinBono };
+    const fila = { date: r.date, start: r.start, tipo: key.startsWith("val|") || key !== r.tipo ? concepto : r.tipo, quien: r.client, origen: r.origen, base, pago, cobro: r.cobro || null, met: r.cmet || "", sinBono: r.sinBono };
     if (r.sinBono) {
       if (mesSesion.startsWith(prefix)) sinBono.push(fila);
       continue;
@@ -1333,7 +1338,7 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
       h("span", null, "Con IVA: ", h("b", { style: { fontSize: 18 } }, eur2(r.totalIva))),
       h("span", null, "💶 En efectivo: ", h("b", null, eur2(r.efectivoIva))),
       h("span", null, "🏦 Por banco: ", h("b", null, eur2(r.bancoIva))),
-      h("span", { style: { color: C_MUTED, fontSize: 12 } }, "Cada sesión con su IVA: 21 % en general; fisioterapia, nutrición y valoración suelta, 0 %.")),
+      h("span", { style: { color: C_MUTED, fontSize: 12 } }, PAGO_COACH[k].factura21 ? "Todo con IVA del 21 %, también fisioterapia y valoración (lo facturan a Axis)." : "Cada sesión con su IVA: 21 % en general; fisioterapia, nutrición y valoración suelta, 0 %.")),
     r.mes.length + r.atras.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, "Nada cobrado que pagar en ", etiquetaPeriodo, ".") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 560 } },
       h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Concepto"), h("th", { style: th }, "Sesiones"), h("th", { style: th }, "Valor sin IVA"), h("th", { style: th }, "Tarifa"), h("th", { style: th }, "A pagar"), h("th", { style: th, title: "A pagar con el IVA de cada sesión: 21 % en general, 0 % en fisioterapia, nutrición y valoración suelta" }, "Con IVA"))),
       h("tbody", null,
