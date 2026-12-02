@@ -1158,8 +1158,8 @@ const ivaDe = (tipo, coach) => tipo === "Fisioterapia" || tipo === "Nutrición" 
 const fmtN = (n) => Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", ",");
 const PCT_100 = { "Entrenamiento personal": 1, "Fisioterapia": 1, "Performance Group": 1, "Valoración inicial": 1 };
 const PAGO_COACH = {
-  marc: { pct: PCT_100, factura21: ["Fisioterapia", "Valoración inicial"], notas: ["The Axis Club no suma en su pago.", "Fisioterapia y valoración inicial: facturan a Axis con IVA del 21 % incluido en el valor de la sesión. La fisio de un bono de Erik se factura como entrenamiento personal."] },
-  erik: { pct: PCT_100, notas: ["The Axis Club no suma en su pago."] },
+  marc: { pct: PCT_100, irpf: 0.15, factura21: ["Fisioterapia", "Valoración inicial"], notas: ["The Axis Club no suma en su pago.", "Fisioterapia y valoración inicial: facturan a Axis con IVA del 21 % incluido en el valor de la sesión. La fisio de un bono de Erik se factura como entrenamiento personal."] },
+  erik: { pct: PCT_100, irpf: 0.15, notas: ["The Axis Club no suma en su pago."] },
   marti: {
     pct: { "Nutrición": 0.7, "Fisioterapia": 0.7 },
     notas: ["Pack trimestral de nutrición = 4 sesiones: valoración inicial, entrega del pack nutricional y 2 seguimientos (precio del pack ÷ 4 por sesión).", "Martí es el único nutricionista: los packs de nutrición solo cubren sus sesiones de nutrición."]
@@ -1354,7 +1354,9 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
         return h("div", { key: canal }, h("b", { style: { color: C_INK } }, "Para la factura · ", canal === "banco" ? "por banco" : "en efectivo", ": "),
           "con IVA 21 %: base ", h("b", null, eur2(con)), " + IVA ", eur2(con * 0.21),
           " · exento de IVA: ", h("b", null, eur2(sin)),
-          " · total ", h("b", { style: { color: C_INK } }, eur2(con * 1.21 + sin)));
+          " · total ", h("b", { style: { color: C_INK } }, eur2(con * 1.21 + sin)),
+          PAGO_COACH[k].irpf ? h(React.Fragment, null, " · retención IRPF ", Math.round(PAGO_COACH[k].irpf * 100), " %: −", eur2((con + sin) * PAGO_COACH[k].irpf),
+            " · a pagar ", h("b", { style: { color: C_INK } }, eur2(con * 1.21 + sin - (con + sin) * PAGO_COACH[k].irpf))) : null);
       })),
     r.mes.length + r.atras.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, "Nada cobrado que pagar en ", etiquetaPeriodo, ".") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 560 } },
       h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Concepto"), h("th", { style: th }, "Sesiones"), h("th", { style: th }, "Valor sin IVA"), h("th", { style: th }, "Tarifa"), h("th", { style: th }, "A pagar"), h("th", { style: th, title: "A pagar con el IVA de cada sesión: 21 % en general, 0 % en fisioterapia, nutrición y valoración suelta" }, "Con IVA"))),
