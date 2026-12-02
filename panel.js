@@ -1500,7 +1500,7 @@ function PersonasTab({ payments, sessions, coaches, nowMin }) {
   const ventasKeys = keys.filter((k) => stats[k].nVentas);
   const sesKeys = keys.filter((k) => stats[k].nSes);
   const PersonHead = ({ k }) => /* @__PURE__ */ React.createElement("th", { style: { ...th, textAlign: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, color: C_INK } }, /* @__PURE__ */ React.createElement(Swatch, { color: P(k).color }), P(k).short));
-  return /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", paddingTop: 14 } }, /* @__PURE__ */ React.createElement(Seg, { value: periodo, onChange: setPeriodo, options: [["mes", "Mes"], ["anio", "Año"]] }), periodo === "mes" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, -1)), "aria-label": "Mes anterior" }, "←"), /* @__PURE__ */ React.createElement("input", { type: "month", className: "axis-input", style: { width: 160 }, value: month, onChange: (e) => e.target.value && setMonth(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, 1)), "aria-label": "Mes siguiente" }, "→")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setYear(year - 1), "aria-label": "Año anterior" }, "←"), /* @__PURE__ */ React.createElement("span", { className: "axis-display", style: { fontSize: 22, fontWeight: 700 } }, year), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setYear(year + 1), "aria-label": "Año siguiente" }, "→")), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: 12, fontSize: 13, color: C_MUTED } }, "Ventas:"), /* @__PURE__ */ React.createElement(Seg, { value: estado, onChange: setEstado, options: [["fin", "Cobradas"], ["pen", "Pendientes"], ["todos", "Todas"]] }), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: 12, fontSize: 13, color: C_MUTED } }, "Forma de pago:"), /* @__PURE__ */ React.createElement(Seg, { value: forma, onChange: setForma, options: [["todas", "Todas"], ["efectivo", "Efectivo"], ["tarjeta", "Tarjeta"], ["transferencia", "Transferencia"], ["domiciliado", "Domiciliado"]] })), forma !== "todas" && (!payments.some((p) => p.met) || estado !== "fin") && /* @__PURE__ */ React.createElement("p", { style: { margin: 0, fontSize: 12, color: C_WARN } }, !payments.some((p) => p.met) ? "Pulsa «Sincronizar ahora» para cargar la forma de pago de cada cobro." : "Los pagos pendientes aún no tienen forma de pago: con este filtro solo se cuentan los cobrados."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, role: "tablist", "aria-label": "Persona" }, ["__equipo__", ...keys].map((k) => {
+  return /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", paddingTop: 14 } }, /* @__PURE__ */ React.createElement(Seg, { value: periodo, onChange: setPeriodo, options: [["mes", "Mes"], ["anio", "Año"]] }), periodo === "mes" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, -1)), "aria-label": "Mes anterior" }, "←"), /* @__PURE__ */ React.createElement("input", { type: "month", className: "axis-input", style: { width: 190 }, value: month, onChange: (e) => e.target.value && setMonth(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, 1)), "aria-label": "Mes siguiente" }, "→")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setYear(year - 1), "aria-label": "Año anterior" }, "←"), /* @__PURE__ */ React.createElement("span", { className: "axis-display", style: { fontSize: 22, fontWeight: 700 } }, year), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setYear(year + 1), "aria-label": "Año siguiente" }, "→")), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: 12, fontSize: 13, color: C_MUTED } }, "Ventas:"), /* @__PURE__ */ React.createElement(Seg, { value: estado, onChange: setEstado, options: [["fin", "Cobradas"], ["pen", "Pendientes"], ["todos", "Todas"]] }), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: 12, fontSize: 13, color: C_MUTED } }, "Forma de pago:"), /* @__PURE__ */ React.createElement(Seg, { value: forma, onChange: setForma, options: [["todas", "Todas"], ["efectivo", "Efectivo"], ["tarjeta", "Tarjeta"], ["transferencia", "Transferencia"], ["domiciliado", "Domiciliado"]] })), forma !== "todas" && (!payments.some((p) => p.met) || estado !== "fin") && /* @__PURE__ */ React.createElement("p", { style: { margin: 0, fontSize: 12, color: C_WARN } }, !payments.some((p) => p.met) ? "Pulsa «Sincronizar ahora» para cargar la forma de pago de cada cobro." : "Los pagos pendientes aún no tienen forma de pago: con este filtro solo se cuentan los cobrados."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6, flexWrap: "wrap" }, role: "tablist", "aria-label": "Persona" }, ["__equipo__", ...keys].map((k) => {
     const on = sel === k;
     const p = k === "__equipo__" ? { short: "Todo el equipo", color: C_INK } : P(k);
     return /* @__PURE__ */ React.createElement(
@@ -2127,7 +2127,7 @@ function ContabilidadTab({ payments, areaDe, caja }) {
     h("section", { style: box },
       h("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 } },
         h("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, `Detalle \xB7 ${monthLabel(mesSel)}`),
-        h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) })),
+        h("input", { type: "month", className: "axis-input", style: { width: 190 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) })),
       h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: 18 } },
         h("div", null,
           h("h3", { style: { margin: "0 0 6px", fontSize: 15 } }, "Ingresos cobrados"),
@@ -2345,7 +2345,7 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
   return h("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18 } },
     h("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", paddingTop: 14 } },
       h("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, -1)), "aria-label": "Mes anterior" }, "←"),
-      h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: month, onChange: (e) => e.target.value && setMonth(e.target.value) }),
+      h("input", { type: "month", className: "axis-input", style: { width: 190 }, value: month, onChange: (e) => e.target.value && setMonth(e.target.value) }),
       h("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, 1)), "aria-label": "Mes siguiente" }, "→"),
       h("span", { style: { fontSize: 13, color: C_MUTED } }, "El mes afecta a los pagos a entrenadores y a las incidencias de sesiones. La deuda y los bonos por renovar son a día de hoy.")),
 
@@ -2834,7 +2834,7 @@ function AxisPanel() {
   }));
   const deleteSession = (id) => setSessions((p) => p.filter((s) => s.id !== id));
   const css = `
-    @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&family=Instrument+Sans:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap');
     /* Mismo diseño que la Caja de Axis */
     .axis-root { --ink:#12211B; --muted:#5A6B63; --faint:#8A978F; --line:#E3E9E6; --field:#D3DCD8; --soft:#F1F5F3; --bg:#F7F9F8; --accent:#2F6F6D; --accent-soft:#E3F0EF;
       font-family:'Barlow',system-ui,sans-serif; font-size:15px; background:var(--bg); min-height:100vh; color:var(--ink); }
@@ -2916,6 +2916,41 @@ function AxisPanel() {
     .sess-block { position:absolute; box-sizing:border-box; left:4px; right:4px; border-radius:10px; padding:6px 8px; color:#fff; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,.18); cursor:pointer; transition:transform .12s; }
     .sess-block:hover { transform:scale(1.012); }
     @media (prefers-reduced-motion: reduce) { .sess-block { transition:none; } .sess-block:hover { transform:none; } .axis-btn { transition:none; } }
+    /* ===== Identidad corporativa Axis (la de la web) ===== */
+    .axis-root { --ink:#0A0A0A; --bg:#F4F5EF; --accent:#2F6F6D; --accent-soft:#E2ECEA; --line:#E2E4DC; --soft:#ECEEE6;
+      font-family:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif; background:var(--bg); }
+    .axis-root, .axis-root button, .axis-root input, .axis-root select, .axis-root textarea { font-family:'Instrument Sans',system-ui,sans-serif; }
+    .axis-root .axis-display { font-family:'Instrument Sans',system-ui,sans-serif !important; text-transform:none !important; letter-spacing:-.015em !important; font-weight:600 !important; }
+    /* menú lateral oscuro con el logotipo */
+    .axis-root > .axis-side { background:#0A0A0A; border-right:none; color:#fff; padding:28px 14px 22px; gap:34px; }
+    .axis-brand { padding:0 12px; }
+    .axis-logo { display:block; width:132px; height:auto; }
+    .axis-brand-s { font-family:'Geist Mono',ui-monospace,monospace; font-size:10.5px; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.5); margin-top:12px; }
+    .axis-group { color:rgba(255,255,255,.68); font-family:'Instrument Sans',sans-serif; font-weight:500; }
+    .axis-group:hover { background:rgba(255,255,255,.07); color:#fff; }
+    .axis-group.on { background:var(--accent); color:#fff; font-weight:600; }
+    .axis-group:focus-visible { outline:2px solid #fff; outline-offset:1px; }
+    /* cabecera de cada sección */
+    .axis-top { background:var(--bg); border-bottom:1px solid var(--line); padding:26px 28px 0; }
+    .axis-top-t { font-size:30px; letter-spacing:-.02em !important; padding-bottom:16px; }
+    .axis-sub { font-family:'Instrument Sans',sans-serif; color:rgba(10,10,10,.6); }
+    .axis-sub.on { color:var(--ink); font-weight:600; border-bottom-color:var(--accent); }
+    /* tarjetas, botones y etiquetas */
+    .axis-root section:not(.cj-root *) { border-radius:12px !important; border-color:var(--line) !important; box-shadow:none; background:#fff; }
+    .axis-btn { border-radius:999px; font-family:'Instrument Sans',sans-serif; font-weight:600; padding:9px 18px; }
+    .axis-btn.primary { background:var(--ink); }
+    .axis-btn.primary:hover:not(:disabled) { background:var(--accent); }
+    .axis-btn.ghost { border-color:rgba(10,10,10,.18); }
+    .axis-input { border-color:rgba(10,10,10,.16); }
+    .axis-root table th { font-family:'Geist Mono',ui-monospace,monospace; font-weight:500; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:rgba(10,10,10,.6); }
+    @media (max-width: 900px) {
+      .axis-root > .axis-side { padding:10px 12px; gap:14px; }
+      .axis-logo { width:74px; }
+      .axis-brand { padding:0 4px; }
+      .axis-brand-s { display:none; }
+      .axis-top { padding:14px 16px 0; }
+      .axis-top-t { font-size:22px; padding-bottom:10px; }
+    }
   `;
   const totalH = (DAY_END - DAY_START) * 60 * PX_PER_MIN;
   // Sesiones que coinciden en hora y sala: se reparten lado a lado en vez de taparse.
@@ -2929,8 +2964,8 @@ function AxisPanel() {
   };
   return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), React.createElement("aside", { className: "axis-side" },
     React.createElement("div", { className: "axis-brand" },
-      React.createElement("div", { className: "axis-display axis-brand-t" }, "Axis"),
-      React.createElement("div", { className: "axis-brand-s" }, "Panel de salas")),
+      React.createElement("img", { className: "axis-logo", src: "img/axis-logo-blanco.png", alt: "Axis Health & Performance", width: 480, height: 142 }),
+      React.createElement("div", { className: "axis-brand-s" }, "Panel de gesti\xF3n")),
     React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, GRUPOS_NAV.map((g) => React.createElement("button", {
       key: g.id,
       className: "axis-group" + (GRUPO_DE[tab] === g.id ? " on" : ""),
@@ -3005,7 +3040,7 @@ function AxisPanel() {
     };
     const maxCoach = Math.max(1, ...Object.values(monthStats.totalsByCoach));
     const cell = { padding: "8px 10px", borderBottom: "1px solid #EDF1EF", fontSize: 13, textAlign: "center" };
-    return /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, -1)), "aria-label": "Mes anterior" }, "\u2190"), /* @__PURE__ */ React.createElement("input", { type: "month", className: "axis-input", style: { width: 160 }, value: month, onChange: (e) => setMonth(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, 1)), "aria-label": "Mes siguiente" }, "\u2192"), /* @__PURE__ */ React.createElement("span", { className: "axis-display", style: { fontSize: 20, fontWeight: 700, textTransform: "uppercase" } }, monthLabel(month)), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontSize: 13, color: "#5A6B63" } }, monthStats.total, " sesi\xF3n(es) en el panel este mes")), monthStats.total === 0 ? /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px dashed #C9D2CD", borderRadius: 12, padding: 40, textAlign: "center", color: "#5A6B63" } }, "No hay sesiones cargadas para ", monthLabel(month), ". El resumen cuenta las sesiones importadas o creadas en el panel.") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 12px", fontSize: 20, textTransform: "uppercase" } }, "Sesiones por coach"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 8 } }, monthStats.colIds.map((id) => {
+    return /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, -1)), "aria-label": "Mes anterior" }, "\u2190"), /* @__PURE__ */ React.createElement("input", { type: "month", className: "axis-input", style: { width: 190 }, value: month, onChange: (e) => setMonth(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setMonth(shiftMonth(month, 1)), "aria-label": "Mes siguiente" }, "\u2192"), /* @__PURE__ */ React.createElement("span", { className: "axis-display", style: { fontSize: 20, fontWeight: 700, textTransform: "uppercase" } }, monthLabel(month)), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontSize: 13, color: "#5A6B63" } }, monthStats.total, " sesi\xF3n(es) en el panel este mes")), monthStats.total === 0 ? /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px dashed #C9D2CD", borderRadius: 12, padding: 40, textAlign: "center", color: "#5A6B63" } }, "No hay sesiones cargadas para ", monthLabel(month), ". El resumen cuenta las sesiones importadas o creadas en el panel.") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 12px", fontSize: 20, textTransform: "uppercase" } }, "Sesiones por coach"), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 8 } }, monthStats.colIds.map((id) => {
       const n = monthStats.totalsByCoach[id] || 0;
       if (!n) return null;
       return /* @__PURE__ */ React.createElement("div", { key: id, style: { display: "grid", gridTemplateColumns: "110px 1fr 46px", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, fontWeight: 600 } }, colName(id)), /* @__PURE__ */ React.createElement("div", { style: { background: "#EDF1EF", borderRadius: 6, height: 18, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { width: `${n / maxCoach * 100}%`, height: "100%", background: colColor(id), borderRadius: 6, minWidth: 6 } })), /* @__PURE__ */ React.createElement("span", { className: "axis-display", style: { fontSize: 18, fontWeight: 700, textAlign: "right" } }, n));
