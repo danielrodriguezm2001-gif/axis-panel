@@ -2917,6 +2917,13 @@ function AxisPanel() {
     .sess-block:hover { transform:scale(1.012); }
     @media (prefers-reduced-motion: reduce) { .sess-block { transition:none; } .sess-block:hover { transform:none; } .axis-btn { transition:none; } }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
+    .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
+    .axis-subitem { text-align:left; border:none; background:transparent; padding:8px 10px; border-radius:8px; font:500 14px 'Barlow',sans-serif; color:rgba(255,255,255,.6); cursor:pointer; }
+    .axis-subitem:hover { color:#fff; background:rgba(255,255,255,.06); }
+    .axis-subitem.on { color:#fff; font-weight:700; background:rgba(47,111,109,.35); }
+    .axis-subitem:focus-visible { outline:2px solid #fff; outline-offset:1px; }
+    .axis-subnav { display:none; }
+    .axis-top-t { padding-bottom:18px; }
     .axis-root > .axis-side { background:#0A0A0A; border-right:none; color:#fff; padding:28px 14px 22px; gap:34px; }
     .axis-brand { padding:0 12px; }
     .axis-logo { display:block; width:132px; height:auto; }
@@ -2925,6 +2932,9 @@ function AxisPanel() {
     .axis-group.on { background:#2F6F6D; color:#fff; }
     .axis-group:focus-visible { outline:2px solid #fff; outline-offset:1px; }
     @media (max-width: 900px) {
+      .axis-subitems { display:none; }
+      .axis-subnav { display:flex; }
+      .axis-top-t { padding-bottom:10px; }
       .axis-root > .axis-side { padding:10px 12px; gap:14px; }
       .axis-logo { width:74px; }
       .axis-brand { padding:0 4px; }
@@ -2943,8 +2953,7 @@ function AxisPanel() {
   return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), React.createElement("aside", { className: "axis-side" },
     React.createElement("div", { className: "axis-brand" },
       React.createElement("img", { className: "axis-logo", src: "img/axis-logo-blanco.png", alt: "Axis Health & Performance", width: 480, height: 142 })),
-    React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, GRUPOS_NAV.map((g) => React.createElement("button", {
-      key: g.id,
+    React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, GRUPOS_NAV.map((g) => React.createElement(React.Fragment, { key: g.id }, React.createElement("button", {
       className: "axis-group" + (GRUPO_DE[tab] === g.id ? " on" : ""),
       "aria-current": GRUPO_DE[tab] === g.id ? "page" : void 0,
       onClick: () => {
@@ -2952,11 +2961,14 @@ function AxisPanel() {
         try { ult = JSON.parse(localStorage.getItem("axis-ultima") || "{}")[g.id]; } catch (e) { /* nada */ }
         setTab(ult && GRUPO_DE[ult] === g.id ? ult : g.items[0][0]);
       }
-    }, React.createElement("span", { className: "axis-group-ico" }, React.createElement(IconoNav, { k: g.ico })), React.createElement("span", null, g.label))))),
+    }, React.createElement("span", { className: "axis-group-ico" }, React.createElement(IconoNav, { k: g.ico })), React.createElement("span", null, g.label)),
+      GRUPO_DE[tab] === g.id && g.items.length > 1 && React.createElement("div", { className: "axis-subitems" }, g.items.map(([id, label]) => React.createElement("button", {
+        key: id, className: "axis-subitem" + (tab === id ? " on" : ""), "aria-current": tab === id ? "page" : void 0, onClick: () => setTab(id)
+      }, label))))))),
   (() => {
     const g = GRUPOS_NAV.find((x) => x.id === GRUPO_DE[tab]);
     return React.createElement("div", { className: "axis-top" },
-      React.createElement("h1", { className: "axis-display axis-top-t" }, g ? g.label : ""),
+      React.createElement("h1", { className: "axis-display axis-top-t" }, g ? (g.items.find(([id]) => id === tab) || [null, g.label])[1] : ""),
       g && g.items.length > 1 && React.createElement("nav", { className: "axis-subnav", "aria-label": "Apartados de " + g.label }, g.items.map(([id, label]) => React.createElement("button", {
         key: id, className: "axis-sub" + (tab === id ? " on" : ""), "aria-current": tab === id ? "page" : void 0, onClick: () => setTab(id)
       }, label))));
