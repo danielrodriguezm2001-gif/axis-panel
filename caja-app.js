@@ -724,8 +724,12 @@
 
   /* ---------- contenedor: acceso, cabecera y pestañas ---------- */
   const PESTANAS = [["pagos", "Cobros"], ["gastos", "Gastos"], ["balance", "Balance"], ["tarifas", "Tarifas"]];
-  function CajaTab({ caja, month, setMonth }) {
-    const [sub, setSub] = useState(() => { try { return localStorage.getItem("axis-caja-sub") || "pagos"; } catch (e) { return "pagos"; } });
+  function CajaTab({ caja, month, setMonth, fijo, sinTarifas }) {
+    // fijo: abre siempre ese apartado y sin pestañas (p. ej. «Tarifas» del panel).
+    // sinTarifas: las tarifas tienen su propio apartado en el panel.
+    const pestanas = sinTarifas ? PESTANAS.filter(([id]) => id !== "tarifas") : PESTANAS;
+    const [subGuardado, setSub] = useState(() => { try { return localStorage.getItem("axis-caja-sub") || "pagos"; } catch (e) { return "pagos"; } });
+    const sub = fijo || (pestanas.some(([id]) => id === subGuardado) ? subGuardado : "pagos");
     const elegir = (id) => { setSub(id); try { localStorage.setItem("axis-caja-sub", id); } catch (e) { /* sin guardar */ } };
     const centrado = (...hijos) => h("div", { style: { maxWidth: 440, margin: "0 auto", padding: "56px 20px" } }, h("div", { className: "cj-card cj-stack", style: { gap: 18 } }, ...hijos));
 
@@ -744,7 +748,7 @@
           h("span", { style: { fontSize: 12.5, color: caja.desactualizado ? WARN : MUTED } }, caja.desactualizado ? "⚠ Sin conexión: datos guardados" : caja.enVivo ? "● En tiempo real" : "Conectando…", ` · ${caja.sesion.user.email} (${caja.rol})`),
           h("button", { className: "cj-btn sec sm", disabled: !caja.pagos.length && !caja.gastos.length, title: "Un único CSV con todos los cobros y gastos registrados, de todas las fechas", onClick: () => exportarTodo(caja) }, "⬇ Descargar CSV"),
           h("button", { className: "cj-link", style: { color: MUTED }, onClick: () => caja.api.salir() }, "Salir"))),
-      h("nav", { className: "cj-tabs", role: "tablist", "aria-label": "Secciones de la Caja", style: { marginBottom: 22 } }, PESTANAS.map(([id, t]) => h("button", { key: id, role: "tab", "aria-selected": sub === id, className: "cj-tab" + (sub === id ? " on" : ""), onClick: () => elegir(id) }, t))),
+      !fijo && h("nav", { className: "cj-tabs", role: "tablist", "aria-label": "Secciones de la Caja", style: { marginBottom: 22 } }, pestanas.map(([id, t]) => h("button", { key: id, role: "tab", "aria-selected": sub === id, className: "cj-tab" + (sub === id ? " on" : ""), onClick: () => elegir(id) }, t))),
       caja.error && h("div", { className: "cj-aviso mal", style: { marginBottom: 18 } }, caja.error),
       sub === "pagos" && h(PagosCaja, { caja, month, setMonth }),
       sub === "gastos" && h(GastosCaja, { caja, month, setMonth }),

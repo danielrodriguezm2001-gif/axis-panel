@@ -1708,9 +1708,18 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
 // Pestaña «Caja»: la aplicación de la Caja completa (cobros en efectivo, gastos, balance y
 // tarifas), con la misma base de datos y el mismo acceso. Los cambios que se hagan aquí se
 // ven al instante en la Caja independiente y viceversa.
-function CajaIntegrada({ month, setMonth }) {
+// Menú lateral: grupos y sus apartados (subpestañas).
+const GRUPOS_NAV = [
+  { id: "agenda", label: "Agenda", ico: "\u{1F4C5}", items: [["horario", "Horario"]] },
+  { id: "economico", label: "Econ\xF3mico", ico: "\u{1F4B6}", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"], ["conta", "Contabilidad"]] },
+  { id: "equipo", label: "Equipo", ico: "\u{1F465}", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
+  { id: "gestion", label: "Clientes y bonos", ico: "\u{1F4CB}", items: [["gestion", "Gesti\xF3n"]] },
+  { id: "ajustes", label: "Ajustes", ico: "\u2699\uFE0F", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
+];
+const GRUPO_DE = Object.fromEntries(GRUPOS_NAV.flatMap((g) => g.items.map(([id]) => [id, g.id])));
+function CajaIntegrada({ month, setMonth, fijo, sinTarifas }) {
   const caja = CajaApp.useCaja();
-  return React.createElement("div", { className: "cj-root" }, React.createElement(CajaApp.CajaTab, { caja, month, setMonth }));
+  return React.createElement("div", { className: "cj-root" }, React.createElement(CajaApp.CajaTab, { caja, month, setMonth, fijo, sinTarifas }));
 }
 
 // Pestaña «Cobros»: todos los cobros uno a uno (AimHarder, Caja y externos) con filtros.
@@ -2369,7 +2378,14 @@ function AxisPanel() {
   const [rooms, setRooms] = useState(DEFAULT_ROOMS);
   const [sessions, setSessions] = useState([]);
   const [date, setDate] = useState(todayISO());
-  const [tab, setTab] = useState("horario");
+  const [tab, setTabRaw] = useState(() => {
+    try { const t = localStorage.getItem("axis-tab"); return t && GRUPO_DE[t] ? t : "horario"; } catch (e) { return "horario"; }
+  });
+  const setTab = (t) => {
+    setTabRaw(t);
+    try { localStorage.setItem("axis-tab", t); const u = JSON.parse(localStorage.getItem("axis-ultima") || "{}"); u[GRUPO_DE[t]] = t; localStorage.setItem("axis-ultima", JSON.stringify(u)); } catch (e) { /* sin guardar */ }
+    try { window.scrollTo({ top: 0 }); } catch (e) { /* nada */ }
+  };
   const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState({});
   const [sendState, setSendState] = useState({ status: "idle", msg: "" });
@@ -2844,6 +2860,39 @@ function AxisPanel() {
     .axis-root [style*="grid-template-columns"] > * { min-width:0; }
     .axis-root table th { color:var(--ink); }
     .axis-root a { color:var(--accent); }
+    /* menú lateral por grupos + subpestañas */
+    .axis-root { display:grid; grid-template-columns:236px minmax(0,1fr); align-items:start; }
+    .axis-root > * { grid-column:2; min-width:0; }
+    .axis-root > .axis-side { grid-column:1; grid-row:1 / span 400; position:sticky; top:0; height:100vh; overflow-y:auto; background:#fff; border-right:1px solid var(--line); padding:24px 14px; display:flex; flex-direction:column; gap:26px; }
+    .axis-brand { padding:0 10px; }
+    .axis-brand-t { font-size:28px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; line-height:1; color:var(--ink); }
+    .axis-brand-s { font-size:12.5px; color:var(--muted); margin-top:5px; }
+    .axis-groups { display:flex; flex-direction:column; gap:4px; }
+    .axis-group { display:flex; align-items:center; gap:11px; width:100%; text-align:left; border:none; background:transparent; padding:11px 12px; border-radius:10px; font:500 15px 'Barlow',sans-serif; color:var(--muted); cursor:pointer; transition:background .12s, color .12s; }
+    .axis-group:hover { background:var(--soft); color:var(--ink); }
+    .axis-group.on { background:var(--accent-soft); color:var(--accent); font-weight:700; }
+    .axis-group-ico { width:22px; text-align:center; font-size:16px; line-height:1; }
+    .axis-top { background:#fff; border-bottom:1px solid var(--line); padding:20px 26px 0; margin-bottom:6px; }
+    .axis-top-t { margin:0; padding-bottom:16px; font-size:26px; font-weight:700; text-transform:uppercase; color:var(--ink); }
+    .axis-subnav { display:flex; gap:26px; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; margin-top:-4px; }
+    .axis-subnav::-webkit-scrollbar { display:none; }
+    .axis-sub { white-space:nowrap; flex:none; border:none; background:transparent; padding:10px 2px 12px; font:500 15px 'Barlow',sans-serif; color:var(--muted); cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-1px; }
+    .axis-sub:hover { color:var(--ink); }
+    .axis-sub.on { color:var(--accent); font-weight:700; border-bottom-color:var(--accent); }
+    @media (max-width: 900px) {
+      .axis-root { display:block; }
+      .axis-root > .axis-side { position:sticky; top:0; z-index:40; height:auto; flex-direction:row; align-items:center; gap:12px; padding:10px 12px; border-right:none; border-bottom:1px solid var(--line); overflow:visible; }
+      .axis-brand { padding:0 4px; flex:none; }
+      .axis-brand-t { font-size:20px; }
+      .axis-brand-s { display:none; }
+      .axis-groups { flex-direction:row; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; min-width:0; }
+      .axis-groups::-webkit-scrollbar { display:none; }
+      .axis-group { width:auto; white-space:nowrap; padding:8px 11px; font-size:14px; gap:7px; }
+      .axis-top { padding:12px 16px 0; }
+      .axis-top-t { font-size:20px; padding-bottom:10px; }
+      .axis-subnav { gap:20px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .axis-group { transition:none; } }
     .team-row { display:grid; grid-template-columns:36px 110px 150px 1fr auto; gap:8px; align-items:center; margin-bottom:8px; }
     @media (max-width: 720px) {
       .axis-root { font-size:16px; }
@@ -2868,16 +2917,28 @@ function AxisPanel() {
     var _a;
     return ((_a = coachOf(s)) == null ? void 0 : _a.name) || s.coachRaw || "\xBFCoach?";
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), /* @__PURE__ */ React.createElement("header", { className: "axis-head" }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("h1", { className: "axis-display", style: { margin: 0, fontSize: 28, fontWeight: 700, textTransform: "uppercase" } }, "Axis \xB7 Panel de salas"), /* @__PURE__ */ React.createElement("span", { className: "sub" }, "Horarios por sala \xB7 exporta a Google Calendar / Outlook")), /* @__PURE__ */ React.createElement("nav", { className: "axis-nav", "aria-label": "Secciones del panel" }, [["horario", "Horario"], ["sesiones", "Sincronizaci\xF3n"], ["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["conta", "Contabilidad"], ["objetivos", "Objetivos"], ["personas", "Por persona"], ["gestion", "Gesti\xF3n"], ["equipo", "Equipo y salas"]].map(([id, label]) => /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      key: id,
-      className: `axis-tab ${tab === id ? "on" : ""}`,
-      "aria-current": tab === id ? "page" : void 0,
-      onClick: () => setTab(id)
-    },
-    label
-  )))), (tab === "horario" || tab === "sesiones") && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "14px 22px", flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setDate(shiftDay(date, -1)), "aria-label": "D\xEDa anterior" }, "\u2190"), /* @__PURE__ */ React.createElement("input", { type: "date", className: "axis-input", style: { width: 150 }, value: date, onChange: (e) => setDate(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setDate(shiftDay(date, 1)), "aria-label": "D\xEDa siguiente" }, "\u2192"), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setDate(todayISO()) }, "Hoy"), /* @__PURE__ */ React.createElement("span", { className: "axis-display", style: { fontSize: 18, fontWeight: 600, textTransform: "capitalize" } }, fmtDateHuman(date)), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontSize: 13, color: "#5A6B63" } }, daySessions.length, " sesi\xF3n(es)")), sendState.status !== "idle" && /* @__PURE__ */ React.createElement("div", { style: {
+  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), React.createElement("aside", { className: "axis-side" },
+    React.createElement("div", { className: "axis-brand" },
+      React.createElement("div", { className: "axis-display axis-brand-t" }, "Axis"),
+      React.createElement("div", { className: "axis-brand-s" }, "Panel de salas")),
+    React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, GRUPOS_NAV.map((g) => React.createElement("button", {
+      key: g.id,
+      className: "axis-group" + (GRUPO_DE[tab] === g.id ? " on" : ""),
+      "aria-current": GRUPO_DE[tab] === g.id ? "page" : void 0,
+      onClick: () => {
+        let ult = null;
+        try { ult = JSON.parse(localStorage.getItem("axis-ultima") || "{}")[g.id]; } catch (e) { /* nada */ }
+        setTab(ult && GRUPO_DE[ult] === g.id ? ult : g.items[0][0]);
+      }
+    }, React.createElement("span", { className: "axis-group-ico", "aria-hidden": "true" }, g.ico), React.createElement("span", null, g.label))))),
+  (() => {
+    const g = GRUPOS_NAV.find((x) => x.id === GRUPO_DE[tab]);
+    return React.createElement("div", { className: "axis-top" },
+      React.createElement("h1", { className: "axis-display axis-top-t" }, g ? g.label : ""),
+      g && g.items.length > 1 && React.createElement("nav", { className: "axis-subnav", "aria-label": "Apartados de " + g.label }, g.items.map(([id, label]) => React.createElement("button", {
+        key: id, className: "axis-sub" + (tab === id ? " on" : ""), "aria-current": tab === id ? "page" : void 0, onClick: () => setTab(id)
+      }, label))));
+  })(), (tab === "horario" || tab === "sesiones") && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "14px 22px", flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setDate(shiftDay(date, -1)), "aria-label": "D\xEDa anterior" }, "\u2190"), /* @__PURE__ */ React.createElement("input", { type: "date", className: "axis-input", style: { width: 150 }, value: date, onChange: (e) => setDate(e.target.value) }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setDate(shiftDay(date, 1)), "aria-label": "D\xEDa siguiente" }, "\u2192"), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setDate(todayISO()) }, "Hoy"), /* @__PURE__ */ React.createElement("span", { className: "axis-display", style: { fontSize: 18, fontWeight: 600, textTransform: "capitalize" } }, fmtDateHuman(date)), /* @__PURE__ */ React.createElement("span", { style: { marginLeft: "auto", fontSize: 13, color: "#5A6B63" } }, daySessions.length, " sesi\xF3n(es)")), sendState.status !== "idle" && /* @__PURE__ */ React.createElement("div", { style: {
     margin: "0 22px 12px",
     padding: "10px 14px",
     borderRadius: 8,
@@ -2963,7 +3024,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth }), tab === "conta" && React.createElement(ContabilidadTab, { payments, areaDe, caja }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "conta" && React.createElement(ContabilidadTab, { payments, areaDe, caja }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "color",
