@@ -1710,12 +1710,22 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
 // ven al instante en la Caja independiente y viceversa.
 // Menú lateral: grupos y sus apartados (subpestañas).
 const GRUPOS_NAV = [
-  { id: "agenda", label: "Agenda", ico: "\u{1F4C5}", items: [["horario", "Horario"]] },
-  { id: "economico", label: "Econ\xF3mico", ico: "\u{1F4B6}", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"], ["conta", "Contabilidad"]] },
-  { id: "equipo", label: "Equipo", ico: "\u{1F465}", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
-  { id: "gestion", label: "Clientes y bonos", ico: "\u{1F4CB}", items: [["gestion", "Gesti\xF3n"]] },
-  { id: "ajustes", label: "Ajustes", ico: "\u2699\uFE0F", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
+  { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
+  { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"], ["conta", "Contabilidad"]] },
+  { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
+  { id: "gestion", label: "Clientes y bonos", ico: "gestion", items: [["gestion", "Gesti\xF3n"]] },
+  { id: "ajustes", label: "Ajustes", ico: "ajustes", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
 ];
+// Iconos de línea del menú (heredan el color del texto).
+const ICONOS_NAV = {
+  agenda: [["rect", { x: 3, y: 4.5, width: 18, height: 16.5, rx: 2.5 }], ["path", { d: "M3 9.5h18M8 2.5v4M16 2.5v4" }]],
+  economico: [["path", { d: "M3 20.5h18M6.5 17V11M11.5 17V6.5M16.5 17v-8" }]],
+  equipo: [["circle", { cx: 9, cy: 8, r: 3.5 }], ["path", { d: "M2.5 20a6.5 6.5 0 0 1 13 0" }], ["circle", { cx: 17, cy: 9, r: 2.5 }], ["path", { d: "M16.5 14.6A5 5 0 0 1 21.5 20" }]],
+  gestion: [["rect", { x: 5, y: 4, width: 14, height: 17, rx: 2 }], ["rect", { x: 9, y: 2.5, width: 6, height: 3.5, rx: 1 }], ["path", { d: "M9 11h6M9 15h6" }]],
+  ajustes: [["path", { d: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" }], ["circle", { cx: 15, cy: 6, r: 2 }], ["circle", { cx: 9, cy: 12, r: 2 }], ["circle", { cx: 17, cy: 18, r: 2 }]]
+};
+const IconoNav = ({ k }) => React.createElement("svg", { viewBox: "0 0 24 24", width: 19, height: 19, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+  (ICONOS_NAV[k] || []).map(([tag, at], i) => React.createElement(tag, { key: i, ...at })));
 const GRUPO_DE = Object.fromEntries(GRUPOS_NAV.flatMap((g) => g.items.map(([id]) => [id, g.id])));
 function CajaIntegrada({ month, setMonth, fijo, sinTarifas }) {
   const caja = CajaApp.useCaja();
@@ -2871,7 +2881,7 @@ function AxisPanel() {
     .axis-group { display:flex; align-items:center; gap:11px; width:100%; text-align:left; border:none; background:transparent; padding:11px 12px; border-radius:10px; font:500 15px 'Barlow',sans-serif; color:var(--muted); cursor:pointer; transition:background .12s, color .12s; }
     .axis-group:hover { background:var(--soft); color:var(--ink); }
     .axis-group.on { background:var(--accent-soft); color:var(--accent); font-weight:700; }
-    .axis-group-ico { width:22px; text-align:center; font-size:16px; line-height:1; }
+    .axis-group-ico { width:22px; display:inline-flex; align-items:center; justify-content:center; flex:none; }
     .axis-top { background:#fff; border-bottom:1px solid var(--line); padding:20px 26px 0; margin-bottom:6px; }
     .axis-top-t { margin:0; padding-bottom:16px; font-size:26px; font-weight:700; text-transform:uppercase; color:var(--ink); }
     .axis-subnav { display:flex; gap:26px; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; margin-top:-4px; }
@@ -2930,7 +2940,7 @@ function AxisPanel() {
         try { ult = JSON.parse(localStorage.getItem("axis-ultima") || "{}")[g.id]; } catch (e) { /* nada */ }
         setTab(ult && GRUPO_DE[ult] === g.id ? ult : g.items[0][0]);
       }
-    }, React.createElement("span", { className: "axis-group-ico", "aria-hidden": "true" }, g.ico), React.createElement("span", null, g.label))))),
+    }, React.createElement("span", { className: "axis-group-ico" }, React.createElement(IconoNav, { k: g.ico })), React.createElement("span", null, g.label))))),
   (() => {
     const g = GRUPOS_NAV.find((x) => x.id === GRUPO_DE[tab]);
     return React.createElement("div", { className: "axis-top" },
