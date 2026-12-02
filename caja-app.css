@@ -101,7 +101,3 @@
 .cj-root .cj-tabs { gap: 22px; }
 .cj-root .cj-line-name { min-width: 100%; }
 }
-/* Identidad corporativa Axis dentro del panel */
-.axis-root .cj-root { --bg:#F4F5EF; --ink:#0A0A0A; --accent:#2F6F6D; font-family:'Instrument Sans', system-ui, sans-serif; }
-.axis-root .cj-root input, .axis-root .cj-root select, .axis-root .cj-root textarea, .axis-root .cj-root button { font-family:'Instrument Sans', system-ui, sans-serif; }
-.axis-root .cj-root .axis-display, .axis-root .cj-root .cj-kpi .n, .axis-root .cj-root .cj-tarifa .precio { font-family:'Instrument Sans', system-ui, sans-serif; letter-spacing:-.015em; text-transform:none; font-weight:600; }
