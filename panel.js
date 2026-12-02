@@ -1213,6 +1213,9 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
   const sinBono = [];
   const efectivo = { mes: 0, atras: 0 };
   const efectivoIva = { mes: 0, atras: 0 };
+  // Para la factura del entrenador: base por tipo de IVA, separando efectivo y banco.
+  const factura = { efectivo: {}, banco: {} };
+  const aFactura = (canal, iva, base) => { factura[canal][iva] = (factura[canal][iva] || 0) + base; };
   const porId = new Map(sessions.map((s) => [s.id, s]));
   const compartida = (sid) => {
     const v = porId.get(sid);
@@ -1262,6 +1265,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
     l.pagoIva += pagoIva;
     // Lo que el cliente pagó en efectivo se le paga al entrenador en efectivo.
     if (fila.met === "efectivo") { efectivo[g] += pago; efectivoIva[g] += pagoIva; }
+    aFactura(fila.met === "efectivo" ? "efectivo" : "banco", iva, pago);
     detalle.push({ ...fila, atras: g === "atras" });
   }
   for (const s of sessions) {
@@ -1273,6 +1277,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
     l.n += 1;
     l.pago += tramo.eur;
     l.pagoIva += tramo.eur * 1.21;
+    aFactura("banco", 0.21, tramo.eur);
     detalle.push({ date: s.date, start: s.start, tipo: "The Axis Club", quien: `${n} ${n === 1 ? "persona" : "personas"}`, origen: "Tarifa fija", base: null, pago: tramo.eur, cobro: null, sinBono: false, atras: false, club: true });
   }
   const orden = ["Entrenamiento personal", "Fisioterapia", "Nutrición", "Performance Group", "val|solo", "val|otro", "val|dual", ...(cfg.axisClub || []).map((t) => "club|" + t.label)];
@@ -1293,6 +1298,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
     totalAtrasIva: suma(atras, "pagoIva"),
     totalIva: suma(mes, "pagoIva") + suma(atras, "pagoIva"),
     efectivoIva: efectivoIva.mes + efectivoIva.atras,
+    factura,
     bancoIva: suma(mes, "pagoIva") + suma(atras, "pagoIva") - efectivoIva.mes - efectivoIva.atras,
     detalle: detalle.sort(porFecha),
     pendientes: pendientes.sort(porFecha),
@@ -1340,6 +1346,16 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
       h("span", null, "💶 En efectivo: ", h("b", null, eur2(r.efectivoIva))),
       h("span", null, "🏦 Por banco: ", h("b", null, eur2(r.bancoIva))),
       h("span", { style: { color: C_MUTED, fontSize: 12 } }, PAGO_COACH[k].factura21 ? "Todo con IVA del 21 %, también fisioterapia y valoración (lo facturan a Axis)." : "Cada sesión con su IVA: 21 % en general; fisioterapia, nutrición y valoración suelta, 0 %.")),
+    r.total > 0 && h("div", { style: { margin: "-6px 0 14px", fontSize: 12, color: C_MUTED, display: "grid", gap: 2 } },
+      ["banco", "efectivo"].map((canal) => {
+        const f = r.factura[canal];
+        const con = f[0.21] || 0, sin = Object.entries(f).filter(([t]) => Number(t) === 0).reduce((a, [, v]) => a + v, 0);
+        if (con + sin < 0.005) return null;
+        return h("div", { key: canal }, h("b", { style: { color: C_INK } }, "Para la factura · ", canal === "banco" ? "por banco" : "en efectivo", ": "),
+          "con IVA 21 %: base ", h("b", null, eur2(con)), " + IVA ", eur2(con * 0.21),
+          " · exento de IVA: ", h("b", null, eur2(sin)),
+          " · total ", h("b", { style: { color: C_INK } }, eur2(con * 1.21 + sin)));
+      })),
     r.mes.length + r.atras.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, "Nada cobrado que pagar en ", etiquetaPeriodo, ".") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 560 } },
       h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Concepto"), h("th", { style: th }, "Sesiones"), h("th", { style: th }, "Valor sin IVA"), h("th", { style: th }, "Tarifa"), h("th", { style: th }, "A pagar"), h("th", { style: th, title: "A pagar con el IVA de cada sesión: 21 % en general, 0 % en fisioterapia, nutrición y valoración suelta" }, "Con IVA"))),
       h("tbody", null,
