@@ -584,8 +584,8 @@ function productOf(conceptRaw, fallbackCat) {
   // Valoración inicial dual (150 €, sin IVA): la dan dos entrenadores a la vez; en AimHarder son dos sesiones duplicadas.
   if (t.includes("valoraci") && /\bdual\b/.test(t)) return { familia: "Valoración", nombre: "Valoración inicial dual", sesiones: 1, dual: true };
   if (t.includes("valoraci")) return area === "Psicología" ? { familia: "Psicología", nombre: "Valoración inicial · Psicología", sesiones: 1 } : { familia: "Valoración", nombre: "Valoración inicial", sesiones: 1 };
-  // Pack trimestral: 3 sesiones (valoración inicial con entrega de rutina + 2 seguimientos).
-  if (t.includes("trimestral") && area === "Nutrición") return { familia: "Nutrición", nombre: "Pack trimestral · Nutrición", sesiones: 3 };
+  // Pack trimestral: valoración inicial + entrega del pack nutricional + 2 seguimientos.
+  if (t.includes("trimestral") && area === "Nutrición") return { familia: "Nutrición", nombre: "Pack trimestral · Nutrición", sesiones: 4 };
   if (t.includes("grupo")) {
     const n = num(/\((\d+)\s*sesion/);
     return { familia: "Grupos", nombre: "Grupo reducido" + (n ? ` (${n} sesiones)` : ""), sesiones: n, sesionesFijas: !!n };
@@ -1162,7 +1162,7 @@ const PAGO_COACH = {
   erik: { pct: PCT_100, irpf: 0.15, notas: ["The Axis Club no suma en su pago."] },
   marti: {
     pct: { "Nutrición": 0.7, "Fisioterapia": 0.7 },
-    notas: ["Pack trimestral de nutrición = 3 sesiones: valoración inicial con entrega de rutina y 2 seguimientos (precio del pack ÷ 3 por sesión).", "Martí es el único nutricionista: los packs de nutrición solo cubren sus sesiones de nutrición."]
+    notas: ["Pack trimestral de nutrición = 4 sesiones: valoración inicial, entrega del pack nutricional y 2 seguimientos (precio del pack ÷ 4 por sesión).", "Martí es el único nutricionista: los packs de nutrición solo cubren sus sesiones de nutrición."]
   },
   sergio: {
     pct: { "Entrenamiento personal": 0.6, "Fisioterapia": 0.6, "Performance Group": 0.6, "Valoración inicial": 0.6 },
