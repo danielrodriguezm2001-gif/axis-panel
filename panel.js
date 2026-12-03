@@ -1953,9 +1953,49 @@ function useContaGastos(caja) {
   return { listo, cargado, gastos, cajaGastos, error, api };
 }
 
+// Sincroniza las facturas de Drive con Contabilidad. Devuelve un texto para mostrar.
+let SINC_DRIVE_EN_CURSO = false;
+let SINC_DRIVE_ULTIMA = 0;
+async function sincronizarFacturasDrive({ caja, interactivo, onEstado }) {
+  if (!window.FacturasDrive) return "Aún no ha cargado el lector de facturas: recarga la página.";
+  if (!window.__cajaSb || !caja || caja.estado !== "ok") return "Entra primero en la Caja con tu usuario.";
+  if (!caja.puedeEditar) return "Tu usuario solo puede ver la contabilidad, no apuntar gastos.";
+  if (SINC_DRIVE_EN_CURSO) return "Ya se está sincronizando…";
+  SINC_DRIVE_EN_CURSO = true;
+  try {
+    const r = await window.FacturasDrive.sincronizar({ sb: window.__cajaSb, usuario: caja.sesion && caja.sesion.user ? caja.sesion.user.email : "", interactivo, onEstado });
+    SINC_DRIVE_ULTIMA = Date.now();
+    const n = r.nuevas.length + r.revisar.length;
+    if (!n) return `Facturas de Drive al día (${r.revisados} revisadas, ninguna nueva).`;
+    const eur = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
+    const partes = r.nuevas.map((x) => `${x.proveedor} ${eur(x.total_cents)}`);
+    let m = `✅ ${n} gasto(s) nuevo(s) apuntado(s) desde Drive: ${partes.join(" · ")}.`;
+    if (r.revisar.length) m += ` ⚠️ ${r.revisar.length} para revisar a mano (aparecen como «REVISAR»).`;
+    return m;
+  } catch (e) {
+    if (String(e.message) === "DRIVE_API_APAGADA") return "⚠️ Falta activar la API de Google Drive en el proyecto de Google (un clic): https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=359527306675";
+    return "⚠️ " + (e.message || e);
+  } finally {
+    SINC_DRIVE_EN_CURSO = false;
+  }
+}
+
 function ContabilidadTab({ payments, areaDe, caja }) {
   const h = React.createElement;
   const conta = useContaGastos(caja);
+  const [driveMsg, setDriveMsg] = useState("");
+  const [driveBusy, setDriveBusy] = useState(false);
+  const lanzarDrive = async (interactivo) => {
+    setDriveBusy(true);
+    setDriveMsg("Conectando con Drive…");
+    const m = await sincronizarFacturasDrive({ caja, interactivo, onEstado: setDriveMsg });
+    setDriveMsg(m);
+    setDriveBusy(false);
+  };
+  useEffect(() => {
+    // Si ya diste permiso a Drive, al abrir Contabilidad se miran las facturas nuevas (como mucho cada 10 min).
+    if (conta.listo && caja.puedeEditar && window.FacturasDrive && window.FacturasDrive.hayPermiso() && Date.now() - SINC_DRIVE_ULTIMA > 6e5) lanzarDrive(false);
+  }, [conta.listo]);
   const hoy = todayISO();
   const [anio, setAnio] = useState(hoy.slice(0, 4));
   const [conIva, setConIva] = useState(true);
@@ -2098,7 +2138,9 @@ function ContabilidadTab({ payments, areaDe, caja }) {
       h("b", { className: "axis-display", style: { fontSize: 24 } }, anio),
       h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "A\xF1o siguiente" }, "→"),
       seg([[false, "Todo"], [true, "Sin efectivo"]], sinEfectivo, setSinEfectivo),
-      seg([[true, "Con IVA"], [false, "Sin IVA"]], conIva, setConIva)),
+      seg([[true, "Con IVA"], [false, "Sin IVA"]], conIva, setConIva),
+      h("button", { className: "axis-btn primary", style: { marginLeft: "auto" }, disabled: driveBusy || !conta.listo, title: "Lee las facturas nuevas de las carpetas «Gastos» de Drive y las apunta aquí", onClick: () => lanzarDrive(true) }, driveBusy ? "Sincronizando…" : "Sincronizar facturas de Drive")),
+    driveMsg && h("div", { role: "status", style: { ...box, fontSize: 13, background: /⚠️/.test(driveMsg) ? "#FFF7ED" : "#F0F7F2", borderColor: /⚠️/.test(driveMsg) ? "#F3D9B5" : "#CFE3D6", overflowWrap: "anywhere" } }, driveMsg),
     !conta.listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver y apuntar los gastos, entra con tu usuario en la pesta\xF1a \xABCaja\xBB. Mientras tanto solo se ven los ingresos."),
     conta.error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, conta.error),
     h("section", { style: box },
@@ -2650,6 +2692,8 @@ function AxisPanel() {
       setAutoSyncState({ status: "error", msg: `La sincronizaci\xF3n con AimHarder ha fallado y no se ha cambiado nada: ${String(data.error || `HTTP ${res.status}`).replace(/^ERROR:\s*/, "")}` });
       return;
     }
+    // Además, se miran las facturas nuevas de Drive (solo si ya diste permiso a Drive en Contabilidad).
+    if (window.FacturasDrive && window.FacturasDrive.hayPermiso()) sincronizarFacturasDrive({ caja, interactivo: false }).then((m) => { if (/nuevo|⚠️/.test(m)) setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + m })); });
     // GitHub puede tardar unos segundos en enseñar lo recién subido: se reintenta.
     for (let i = 0; i < 5; i++) {
       if (await handleAutoSync(false, started)) return;
