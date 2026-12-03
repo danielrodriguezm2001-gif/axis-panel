@@ -267,14 +267,14 @@
         client_id: CLIENT_ID,
         scope: "https://www.googleapis.com/auth/drive.readonly",
         callback: (r) => {
-          if (r.error) return mal(new Error(r.error === "access_denied" ? "Has cancelado el permiso de Drive." : "Google: " + r.error));
+          if (r.error) return mal(new Error(r.error === "access_denied" ? "Google no ha dado el permiso de Drive (cancelado o cuenta sin acceso). Si es la primera vez que lo usa esta persona, hay que añadir su cuenta de Google como usuario de prueba en el proyecto de Google de Axis." : "Google: " + r.error));
           token = r.access_token; caduca = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
           try { localStorage.setItem(CLAVE_PERMISO, "1"); } catch (e) { /* sin guardar */ }
           ok(token);
         },
         error_callback: (e) => mal(new Error(e && e.type === "popup_failed_to_open" ? "El navegador ha bloqueado la ventana de Google. Pulsa «Sincronizar» a mano." : "No se ha podido pedir el permiso de Drive."))
       });
-      tc.requestAccessToken({ prompt: interactivo ? "consent" : "" });
+      tc.requestAccessToken({ prompt: interactivo ? "select_account" : "" }); // al pulsar a mano, deja elegir la cuenta de Google de cada persona
     });
   }
   async function drive(ruta, params, binario) {
@@ -367,8 +367,10 @@
     }
     if (insertar.length) {
       estado("Guardando en Contabilidad…");
-      const r = await sb.from("conta_gastos").insert(insertar);
+      // La base de datos ignora lo que otra persona haya apuntado justo antes (misma factura y concepto).
+      const r = await sb.rpc("conta_importar_gastos", { filas: insertar });
       if (r.error) throw new Error("No se han podido guardar los gastos: " + r.error.message);
+      if (typeof r.data === "number" && r.data < insertar.length) omitidas.push({ archivo: "", motivo: `${insertar.length - r.data} fila(s) ya las había apuntado otra persona` });
     }
     return { revisados: archivos.length, nuevas, revisar, omitidas };
   }
