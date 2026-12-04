@@ -319,7 +319,7 @@
         },
         error_callback: (e) => mal(new Error(e && e.type === "popup_failed_to_open" ? "El navegador ha bloqueado la ventana de Google. Pulsa «Sincronizar» a mano." : "No se ha podido pedir el permiso de Drive."))
       });
-      tc.requestAccessToken({ prompt: interactivo ? "select_account" : "" }); // al pulsar a mano, deja elegir la cuenta de Google de cada persona
+      tc.requestAccessToken({ prompt: interactivo && !hayPermiso() ? "select_account" : "" }); // al pulsar a mano, deja elegir la cuenta de Google de cada persona
     });
   }
   async function drive(ruta, params, binario) {
@@ -491,5 +491,5 @@
     return { revisados: archivos.length, nuevas, revisar, omitidas };
   }
 
-  return { parseFactura, parseEmitida, sincronizar, hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
+  return { parseFactura, parseEmitida, sincronizar, conectar: pedirToken, hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
 });

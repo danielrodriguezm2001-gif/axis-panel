@@ -1720,7 +1720,8 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
 // Menú lateral: grupos y sus apartados (subpestañas).
 const GRUPOS_NAV = [
   { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
-  { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"], ["conta", "Contabilidad"], ["gestoria", "Facturación"]] },
+  { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"]] },
+  { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["conta", "Resultado e IVA"], ["gastos", "Gastos"], ["gestoria", "Facturaci\xF3n"]] },
   { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
   { id: "gestion", label: "Clientes y bonos", ico: "gestion", items: [["gestion", "Gesti\xF3n"]] },
   { id: "ajustes", label: "Ajustes", ico: "ajustes", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
@@ -1729,6 +1730,7 @@ const GRUPOS_NAV = [
 const ICONOS_NAV = {
   agenda: [["rect", { x: 3, y: 4.5, width: 18, height: 16.5, rx: 2.5 }], ["path", { d: "M3 9.5h18M8 2.5v4M16 2.5v4" }]],
   economico: [["path", { d: "M3 20.5h18M6.5 17V11M11.5 17V6.5M16.5 17v-8" }]],
+  contabilidad: [["path", { d: "M6 3h9l4 4v14H6z" }], ["path", { d: "M14.5 3v4.5H19M9 12h7M9 16h7" }]],
   equipo: [["circle", { cx: 9, cy: 8, r: 3.5 }], ["path", { d: "M2.5 20a6.5 6.5 0 0 1 13 0" }], ["circle", { cx: 17, cy: 9, r: 2.5 }], ["path", { d: "M16.5 14.6A5 5 0 0 1 21.5 20" }]],
   gestion: [["rect", { x: 5, y: 4, width: 14, height: 17, rx: 2 }], ["rect", { x: 9, y: 2.5, width: 6, height: 3.5, rx: 1 }], ["path", { d: "M9 11h6M9 15h6" }]],
   ajustes: [["path", { d: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" }], ["circle", { cx: 15, cy: 6, r: 2 }], ["circle", { cx: 9, cy: 12, r: 2 }], ["circle", { cx: 17, cy: 18, r: 2 }]]
@@ -2000,14 +2002,12 @@ async function sincronizarFacturasDrive({ caja, interactivo, onEstado }) {
 }
 
 // ---------- Facturación para la gestoría: total cobrado cada mes, con factura (Drive › Ingresos) y sin factura
-function GestoriaTab({ payments, caja }) {
+function GestoriaTab({ payments, caja, irASync }) {
   const h = React.createElement;
   const sb = window.__cajaSb;
   const listo = !!sb && caja.estado === "ok";
   const [facturas, setFacturas] = useState([]);
   const [error, setError] = useState("");
-  const [driveMsg, setDriveMsg] = useState("");
-  const [driveBusy, setDriveBusy] = useState(false);
   const [copiado, setCopiado] = useState("");
   const hoy = todayISO();
   const [anio, setAnio] = useState(hoy.slice(0, 4));
@@ -2019,19 +2019,7 @@ function GestoriaTab({ payments, caja }) {
     setError("");
     setFacturas(r.data || []);
   };
-  const lanzarDrive = async (interactivo) => {
-    setDriveBusy(true);
-    setDriveMsg("Conectando con Drive…");
-    const m = await sincronizarFacturasDrive({ caja, interactivo, onEstado: setDriveMsg });
-    setDriveMsg(m);
-    setDriveBusy(false);
-    await cargar();
-  };
-  useEffect(() => {
-    if (!listo) return;
-    cargar();
-    if (caja.puedeEditar && window.FacturasDrive && window.FacturasDrive.hayPermiso() && Date.now() - SINC_DRIVE_ULTIMA > 6e5) lanzarDrive(false);
-  }, [listo]);
+  useEffect(() => { if (listo) cargar(); }, [listo]);
 
   // Total cobrado cada mes (lo que entra de verdad, con IVA): AimHarder, Caja y pagos externos.
   const cobrado = useMemo(() => {
@@ -2101,8 +2089,8 @@ function GestoriaTab({ payments, caja }) {
       h("b", { className: "axis-display", style: { fontSize: 24 } }, anio),
       h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "Año siguiente" }, "→"),
       h("button", { className: "axis-btn ghost", onClick: csv, disabled: !facturas.length, title: "Descarga las facturas del año y el resumen por meses para la gestoría" }, "Descargar CSV del año"),
-      h("button", { className: "axis-btn primary", style: { marginLeft: "auto" }, disabled: driveBusy || !listo, title: "Lee las facturas nuevas de las carpetas «Ingresos» y «Gastos» de Drive", onClick: () => lanzarDrive(true) }, driveBusy ? "Sincronizando…" : "Sincronizar facturas de Drive")),
-    driveMsg && h("div", { role: "status", style: { ...box, fontSize: 13, background: /⚠️/.test(driveMsg) ? "#FFF7ED" : "#F0F7F2", borderColor: /⚠️/.test(driveMsg) ? "#F3D9B5" : "#CFE3D6", overflowWrap: "anywhere" } }, driveMsg),
+      h("button", { className: "axis-btn ghost", onClick: cargar, disabled: !listo, title: "Vuelve a leer las facturas ya guardadas" }, "Actualizar"),
+      h("span", { style: { marginLeft: "auto", fontSize: 13, color: C_MUTED } }, "Las facturas de la carpeta «Ingresos» de Drive se leen solas al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización"))),
     !listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver las facturas emitidas, entra con tu usuario en la pestaña «Caja». Mientras tanto solo se ve el total cobrado."),
     error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, error),
     h("section", { style: box },
@@ -2144,22 +2132,10 @@ function GestoriaTab({ payments, caja }) {
           h("td", { style: td }, f.archivo_url && h("a", { href: f.archivo_url, target: "_blank", rel: "noopener", style: { fontSize: 12, color: "#2563EB" } }, "Factura ↗"))))))));
 }
 
-function ContabilidadTab({ payments, areaDe, caja }) {
+function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
   const h = React.createElement;
   const conta = useContaGastos(caja);
-  const [driveMsg, setDriveMsg] = useState("");
-  const [driveBusy, setDriveBusy] = useState(false);
-  const lanzarDrive = async (interactivo) => {
-    setDriveBusy(true);
-    setDriveMsg("Conectando con Drive…");
-    const m = await sincronizarFacturasDrive({ caja, interactivo, onEstado: setDriveMsg });
-    setDriveMsg(m);
-    setDriveBusy(false);
-  };
-  useEffect(() => {
-    // Si ya diste permiso a Drive, al abrir Contabilidad se miran las facturas nuevas (como mucho cada 10 min).
-    if (conta.listo && caja.puedeEditar && window.FacturasDrive && window.FacturasDrive.hayPermiso() && Date.now() - SINC_DRIVE_ULTIMA > 6e5) lanzarDrive(false);
-  }, [conta.listo]);
+  const esGastos = vista === "gastos";
   const hoy = todayISO();
   const [anio, setAnio] = useState(hoy.slice(0, 4));
   const [conIva, setConIva] = useState(true);
@@ -2297,17 +2273,16 @@ function ContabilidadTab({ payments, areaDe, caja }) {
   })();
 
   return h("div", { style: { padding: "14px 22px 30px", display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" } },
-    h("div", { style: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" } },
+    !esGastos && h("div", { style: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" } },
       h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "A\xF1o anterior" }, "←"),
       h("b", { className: "axis-display", style: { fontSize: 24 } }, anio),
       h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "A\xF1o siguiente" }, "→"),
       seg([[false, "Todo"], [true, "Sin efectivo"]], sinEfectivo, setSinEfectivo),
-      seg([[true, "Con IVA"], [false, "Sin IVA"]], conIva, setConIva),
-      h("button", { className: "axis-btn primary", style: { marginLeft: "auto" }, disabled: driveBusy || !conta.listo, title: "Lee las facturas nuevas de las carpetas «Gastos» de Drive y las apunta aquí", onClick: () => lanzarDrive(true) }, driveBusy ? "Sincronizando…" : "Sincronizar facturas de Drive")),
-    driveMsg && h("div", { role: "status", style: { ...box, fontSize: 13, background: /⚠️/.test(driveMsg) ? "#FFF7ED" : "#F0F7F2", borderColor: /⚠️/.test(driveMsg) ? "#F3D9B5" : "#CFE3D6", overflowWrap: "anywhere" } }, driveMsg),
+      seg([[true, "Con IVA"], [false, "Sin IVA"]], conIva, setConIva)),
+    esGastos && h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Las facturas de la carpeta «Gastos» de Drive se apuntan solas al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización")),
     !conta.listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver y apuntar los gastos, entra con tu usuario en la pesta\xF1a \xABCaja\xBB. Mientras tanto solo se ven los ingresos."),
     conta.error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, conta.error),
-    h("section", { style: box },
+    !esGastos && h("section", { style: box },
       h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
         [["Ingresos cobrados", tot("ingresos"), C_INK], ["Gastos", tot("gastos"), C_INK], ["Resultado", tot("resultado"), color(tot("resultado"))], ["IVA a pagar (rep. − sop.)", tot("ivaRep") - tot("ivaSop"), C_INK]].map(([t, v, c]) => h("div", { key: t }, h("div", { style: { fontSize: 12, color: C_MUTED } }, t, " \xB7 ", anio), h("div", { className: "axis-display", style: { fontSize: 28, fontWeight: 700, color: c } }, eurC(v))))),
       grafico,
@@ -2324,7 +2299,7 @@ function ContabilidadTab({ payments, areaDe, caja }) {
           h("td", { style: td }, f.ivaRep || f.ivaSop ? eurC(f.ivaRep - f.ivaSop) : "–"))),
           h("tr", null, h("td", { style: { ...td, textAlign: "left", fontWeight: 800, borderTop: "2px solid #12211B" } }, "Total"), ...["ingresos", "gastos", "resultado"].map((k) => h("td", { key: k, style: { ...td, fontWeight: 800, borderTop: "2px solid #12211B" } }, eurC(tot(k)))), h("td", { style: { ...td, borderTop: "2px solid #12211B" } }), ...["ivaRep", "ivaSop"].map((k) => h("td", { key: k, style: { ...td, fontWeight: 700, borderTop: "2px solid #12211B" } }, eurC(tot(k)))), h("td", { style: { ...td, fontWeight: 800, borderTop: "2px solid #12211B" } }, eurC(tot("ivaRep") - tot("ivaSop"))))))),
       h("p", { style: { margin: "10px 0 0", fontSize: 12, color: C_MUTED } }, `Importes ${etiquetaImp}${sinEfectivo ? ", sin los cobros ni los gastos en efectivo" : ", incluido el efectivo"}. Ingresos = lo cobrado (AimHarder, Caja y externos) por fecha de cobro; los pendientes no cuentan. El IVA de los ingresos se calcula con las reglas del panel (21 %; 0 % fisioterapia, nutrici\xF3n, psicolog\xEDa y valoraci\xF3n inicial suelta). Pulsa un mes para ver su detalle.`)),
-    h("section", { style: box },
+    !esGastos && h("section", { style: box },
       h("h2", { className: "axis-display", style: { margin: "0 0 8px", fontSize: 20, textTransform: "uppercase" } }, `IVA por trimestre \xB7 ${anio}`),
       h("table", { style: { borderCollapse: "collapse", minWidth: 420 } },
         h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Trimestre"), h("th", { style: th }, "Repercutido"), h("th", { style: th }, "Soportado"), h("th", { style: th }, "A pagar / (a compensar)"))),
@@ -2332,16 +2307,16 @@ function ContabilidadTab({ payments, areaDe, caja }) {
       h("p", { style: { margin: "8px 0 0", fontSize: 12, color: C_MUTED } }, "Orientativo (seg\xFAn el filtro de efectivo elegido). La declaraci\xF3n la confirma la gestor\xEDa.")),
     h("section", { style: box },
       h("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 } },
-        h("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, `Detalle \xB7 ${monthLabel(mesSel)}`),
-        h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) })),
-      h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: 18 } },
-        h("div", null,
+        h("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, `${esGastos ? "Gastos" : "Ingresos del mes"} \xB7 ${monthLabel(mesSel)}`),
+        h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) }),
+        esGastos && h("b", { style: { marginLeft: "auto", fontSize: 18 } }, eurC(gasMes.reduce((a, x) => a + x.total, 0)), h("span", { style: { fontSize: 12, fontWeight: 400, color: C_MUTED } }, " con IVA"))),
+      h("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 18 } },
+        !esGastos && h("div", null,
           h("h3", { style: { margin: "0 0 6px", fontSize: 15 } }, "Ingresos cobrados"),
           Object.keys(ingMes).length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED } }, "Sin ingresos este mes.") : h("table", { style: { borderCollapse: "collapse", width: "100%" } },
             h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Categor\xEDa"), h("th", { style: th }, "Cobros"), h("th", { style: th }, "Base"), h("th", { style: th }, "IVA"), h("th", { style: th }, "Total"))),
             h("tbody", null, Object.entries(ingMes).sort((a, b) => b[1].total - a[1].total).map(([a, k]) => h("tr", { key: a }, h("td", { style: { ...td, textAlign: "left", fontWeight: 600, color: AREA_COLOR[a] } }, a), h("td", { style: td }, k.n), h("td", { style: td }, eurC(k.base)), h("td", { style: { ...td, color: C_MUTED } }, eurC(k.iva)), h("td", { style: { ...td, fontWeight: 700 } }, eurC(k.total))))))),
-        h("div", null,
-          h("h3", { style: { margin: "0 0 6px", fontSize: 15 } }, "Gastos"),
+        esGastos && h("div", null,
           gasMes.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED } }, conta.listo ? "Sin gastos este mes." : "Entra en la Caja para ver los gastos.") : h("div", null, gasMes.map((x, i) => h("div", { key: (x.g && x.g.id) || "c" + i, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13, padding: "6px 0", borderBottom: "1px solid #EDF1EF" } },
             h("span", { style: { color: C_MUTED, minWidth: 64 } }, fmtDMY(x.fecha)),
             h("span", { style: { flex: "1 1 160px" } }, h("b", null, x.concepto), x.quien ? ` \xB7 ${x.quien}` : "", h("div", { style: { fontSize: 11, color: C_MUTED } }, x.cat, x.caja ? " \xB7 Caja (efectivo)" : x.efectivo ? " \xB7 efectivo" : "", x.g && x.g.factura ? ` \xB7 Fra. ${x.g.factura}` : "", x.g && Number(x.g.iva_rate) ? ` \xB7 IVA ${x.g.iva_rate} %` : "")),
@@ -2349,7 +2324,7 @@ function ContabilidadTab({ payments, areaDe, caja }) {
             h("b", null, eurC(imp(x))),
             x.g && caja.puedeEditar && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "2px 8px", fontSize: 12 }, onClick: () => editar(x.g) }, "Editar"),
             x.g && caja.puedeEditar && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "2px 8px", fontSize: 12, color: C_BAD }, onClick: () => borrar(x.g) }, "Eliminar"))))))),
-    conta.listo && caja.puedeEditar && h("section", { style: box },
+    esGastos && conta.listo && caja.puedeEditar && h("section", { style: box },
       h("h2", { className: "axis-display", style: { margin: "0 0 10px", fontSize: 20, textTransform: "uppercase" } }, editId ? "Editar gasto" : "A\xF1adir gasto"),
       h("form", { onSubmit: enviar, style: { display: "grid", gap: 10 } },
         h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 } },
@@ -2815,7 +2790,19 @@ function AxisPanel() {
   // Gist; cuando termina, lee el Gist con handleAutoSync. Las credenciales de
   // AimHarder solo están en ese servidor; aquí basta la clave de sincronización.
   const SYNC_SERVER_URL = "https://axis-sync.onrender.com";
-  async function handleRealSync() {
+  // Sincronizar ahora: AimHarder + facturas de Drive (gastos e ingresos). Al pulsar a mano se pide
+  // el permiso de Drive en el mismo clic (si no, el navegador bloquearía la ventana de Google).
+  async function handleRealSync(clic) {
+    const FD = window.FacturasDrive;
+    const conexion = clic === true && FD && FD.conectar ? FD.conectar(true).then(() => null, (e) => String(e.message || e)) : Promise.resolve(null);
+    await sincronizarAimHarder();
+    const fallo = await conexion;
+    if (fallo) return setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + "⚠️ Drive: " + fallo }));
+    if (!FD || !FD.hayPermiso()) return;
+    const m = await sincronizarFacturasDrive({ caja, interactivo: false });
+    setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + "Drive: " + m }));
+  }
+  async function sincronizarAimHarder() {
     const avisoSoloGist = async (aviso) => {
       await handleAutoSync(false);
       setAutoSyncState((prev) => prev.status === "done" ? { status: "done", msg: `${prev.msg} ${aviso}` } : prev);
@@ -2858,8 +2845,6 @@ function AxisPanel() {
       setAutoSyncState({ status: "error", msg: `La sincronizaci\xF3n con AimHarder ha fallado y no se ha cambiado nada: ${String(data.error || `HTTP ${res.status}`).replace(/^ERROR:\s*/, "")}` });
       return;
     }
-    // Además, se miran las facturas nuevas de Drive (solo si ya diste permiso a Drive en Contabilidad).
-    if (window.FacturasDrive && window.FacturasDrive.hayPermiso()) sincronizarFacturasDrive({ caja, interactivo: false }).then((m) => { if (/nuevo|⚠️/.test(m)) setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + m })); });
     // GitHub puede tardar unos segundos en enseñar lo recién subido: se reintenta.
     for (let i = 0; i < 5; i++) {
       if (await handleAutoSync(false, started)) return;
@@ -3228,7 +3213,7 @@ function AxisPanel() {
       value: autoSyncUrl,
       onChange: (e) => setAutoSyncUrl(e.target.value)
     }
-  ), /* @__PURE__ */ React.createElement("button", { className: "axis-btn primary", onClick: () => handleRealSync(), disabled: !autoSyncUrl.trim() || autoSyncState.status === "sync" }, autoSyncState.status === "sync" ? "Sincronizando\u2026" : "Sincronizar ahora")), autoSyncState.status !== "idle" && /* @__PURE__ */ React.createElement("p", { style: { marginTop: 10, fontSize: 13, color: autoSyncState.status === "error" ? "#9B1C1C" : "#1F3A2A" } }, autoSyncState.status === "sync" ? "\u23F3 " : autoSyncState.status === "done" ? "\u2705 " : "\u26A0\uFE0F ", autoSyncState.msg), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("input", { className: "axis-input", type: "password", style: { width: 260 }, placeholder: "Clave de sincronización", value: syncKey, onChange: (e) => setSyncKey(e.target.value) }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#5A6B63" } }, syncKey.trim() ? "«Sincronizar ahora» entra en AimHarder en ese momento (1-2 min). Además, al abrir el panel se sincroniza solo si los datos tienen más de 3 horas." : "Introdúcela una vez en cada portátil para que «Sincronizar ahora» entre en AimHarder en ese momento."))), /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, "Sesiones del ", fmtDateHuman(date))), !daySessions.length && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 13, color: "#5A6B63" } }, "Sin sesiones este d\xEDa."), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 8, marginTop: 10, overflowX: "auto", gridTemplateColumns: "minmax(min-content, 1fr)" } }, daySessions.map((s) => /* @__PURE__ */ React.createElement("div", { key: s.id, style: { display: "grid", gridTemplateColumns: "70px 70px 1fr 1fr 1fr 1fr 60px", gap: 6, alignItems: "center", fontSize: 13 } }, /* @__PURE__ */ React.createElement("input", { className: "axis-input", type: "time", value: s.start, onChange: (e) => updateSession(s.id, { start: e.target.value }) }), /* @__PURE__ */ React.createElement("input", { className: "axis-input", type: "time", value: s.end, onChange: (e) => updateSession(s.id, { end: e.target.value }) }), /* @__PURE__ */ React.createElement("select", { className: "axis-input", value: s.coachId || "", onChange: (e) => updateSession(s.id, { coachId: e.target.value || null }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "(", s.coachRaw || "sin coach", ")"), coaches.map((c) => /* @__PURE__ */ React.createElement("option", { key: c.id, value: c.id }, c.name))), /* @__PURE__ */ React.createElement("select", { className: "axis-input", value: s.roomId, onChange: (e) => updateSession(s.id, { roomId: e.target.value }) }, rooms.map((r) => /* @__PURE__ */ React.createElement("option", { key: r.id, value: r.id }, r.name))), /* @__PURE__ */ React.createElement("input", { className: "axis-input", value: s.title, onChange: (e) => updateSession(s.id, { title: e.target.value }), placeholder: "Actividad" }), /* @__PURE__ */ React.createElement("input", { className: "axis-input", value: s.client || "", onChange: (e) => updateSession(s.id, { client: e.target.value }), placeholder: "Cliente" }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => deleteSession(s.id), "aria-label": "Eliminar sesi\xF3n" }, "\u{1F5D1}")))))), tab === "stats" && (() => {
+  ), /* @__PURE__ */ React.createElement("button", { className: "axis-btn primary", onClick: () => handleRealSync(true), disabled: !autoSyncUrl.trim() || autoSyncState.status === "sync" }, autoSyncState.status === "sync" ? "Sincronizando\u2026" : "Sincronizar ahora")), autoSyncState.status !== "idle" && /* @__PURE__ */ React.createElement("p", { style: { marginTop: 10, fontSize: 13, color: autoSyncState.status === "error" ? "#9B1C1C" : "#1F3A2A" } }, autoSyncState.status === "sync" ? "\u23F3 " : autoSyncState.status === "done" ? "\u2705 " : "\u26A0\uFE0F ", autoSyncState.msg), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("input", { className: "axis-input", type: "password", style: { width: 260 }, placeholder: "Clave de sincronización", value: syncKey, onChange: (e) => setSyncKey(e.target.value) }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#5A6B63" } }, syncKey.trim() ? "«Sincronizar ahora» entra en AimHarder en ese momento (1-2 min). Además, al abrir el panel se sincroniza solo si los datos tienen más de 3 horas." : "Introdúcela una vez en cada portátil para que «Sincronizar ahora» entre en AimHarder en ese momento."))), /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, "Sesiones del ", fmtDateHuman(date))), !daySessions.length && /* @__PURE__ */ React.createElement("p", { style: { fontSize: 13, color: "#5A6B63" } }, "Sin sesiones este d\xEDa."), /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gap: 8, marginTop: 10, overflowX: "auto", gridTemplateColumns: "minmax(min-content, 1fr)" } }, daySessions.map((s) => /* @__PURE__ */ React.createElement("div", { key: s.id, style: { display: "grid", gridTemplateColumns: "70px 70px 1fr 1fr 1fr 1fr 60px", gap: 6, alignItems: "center", fontSize: 13 } }, /* @__PURE__ */ React.createElement("input", { className: "axis-input", type: "time", value: s.start, onChange: (e) => updateSession(s.id, { start: e.target.value }) }), /* @__PURE__ */ React.createElement("input", { className: "axis-input", type: "time", value: s.end, onChange: (e) => updateSession(s.id, { end: e.target.value }) }), /* @__PURE__ */ React.createElement("select", { className: "axis-input", value: s.coachId || "", onChange: (e) => updateSession(s.id, { coachId: e.target.value || null }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "(", s.coachRaw || "sin coach", ")"), coaches.map((c) => /* @__PURE__ */ React.createElement("option", { key: c.id, value: c.id }, c.name))), /* @__PURE__ */ React.createElement("select", { className: "axis-input", value: s.roomId, onChange: (e) => updateSession(s.id, { roomId: e.target.value }) }, rooms.map((r) => /* @__PURE__ */ React.createElement("option", { key: r.id, value: r.id }, r.name))), /* @__PURE__ */ React.createElement("input", { className: "axis-input", value: s.title, onChange: (e) => updateSession(s.id, { title: e.target.value }), placeholder: "Actividad" }), /* @__PURE__ */ React.createElement("input", { className: "axis-input", value: s.client || "", onChange: (e) => updateSession(s.id, { client: e.target.value }), placeholder: "Cliente" }), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => deleteSession(s.id), "aria-label": "Eliminar sesi\xF3n" }, "\u{1F5D1}")))))), tab === "stats" && (() => {
     const colName = (id) => {
       var _a;
       return id === "__none__" ? "Sin asignar" : ((_a = coaches.find((c) => c.id === id)) == null ? void 0 : _a.name) || id;
@@ -3268,7 +3253,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "conta" && React.createElement(ContabilidadTab, { payments, areaDe, caja }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "color",
