@@ -3249,6 +3249,25 @@ function AxisPanel() {
     .eq-colors button.on { box-shadow:0 0 0 2px var(--ink); }
     .eq-salas { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:10px; }
     @media (max-width: 900px) { .eq-page { padding:14px 14px 30px; } }
+    /* ===== Pulido general de pantallas (la Caja integrada queda como está) ===== */
+    .axis-root { --bg:#F4F7F6; --accent-soft:#E3F0EF; }
+    .axis-root section:not(.cj-root *) { padding:20px 22px !important; border-color:#E3E9E6 !important; box-shadow:0 1px 2px rgba(18,33,27,.05), 0 4px 14px rgba(18,33,27,.03); }
+    .axis-root section:not(.cj-root *) > h2.axis-display, .axis-root section:not(.cj-root *) > div > h2.axis-display { font-size:22px !important; display:flex; align-items:center; gap:10px; letter-spacing:.03em; }
+    .axis-root section:not(.cj-root *) > h2.axis-display::before, .axis-root section:not(.cj-root *) > div > h2.axis-display::before { content:""; width:5px; height:22px; border-radius:3px; background:var(--accent); flex:none; }
+    .axis-root table:not(.cj-root *) th { font-size:11.5px !important; letter-spacing:.06em; text-transform:uppercase; font-weight:600 !important; color:var(--muted) !important; border-bottom:1px solid #E3E9E6 !important; padding:10px 10px !important; }
+    .axis-root table:not(.cj-root *) td { padding:10px 10px !important; border-bottom:1px solid #EDF1EF !important; font-size:14px !important; }
+    .axis-root table:not(.cj-root *) tbody tr { transition:background .12s; }
+    .axis-root table:not(.cj-root *) tbody tr:hover { background:#F7FAF9; }
+    .axis-root table:not(.cj-root *) tbody tr:last-child td { border-bottom:none !important; }
+    .axis-root details:not(.cj-root *) > summary { cursor:pointer; font-weight:700; padding:6px 0; }
+    .axis-btn:not(.primary):not(.ghost) { border:1px solid var(--field); background:#fff; }
+    .axis-root .axis-btn:not(.cj-root *) { border-radius:999px; padding:8px 16px; }
+    .axis-root .axis-btn.primary { background:var(--ink); }
+    .axis-root .axis-btn.primary:hover:not(:disabled) { background:var(--accent); }
+    .axis-input { border-radius:12px; }
+    .axis-root h3 { letter-spacing:.01em; }
+    .axis-root ::-webkit-scrollbar { height:10px; width:10px; }
+    .axis-root ::-webkit-scrollbar-thumb { background:#CBD6D1; border-radius:999px; border:2px solid transparent; background-clip:padding-box; }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
     .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
     .axis-subitem { text-align:left; border:none; background:transparent; padding:8px 10px; border-radius:8px; font:500 14px 'Barlow',sans-serif; color:rgba(255,255,255,.6); cursor:pointer; }
