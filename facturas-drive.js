@@ -225,6 +225,51 @@
     return { filas, avisos, moneda };
   }
 
+  // ---------- Facturas EMITIDAS por Axis (carpetas «Ingresos») ----------
+  // Admite las plantillas de Axis (inglés y español, con base e IVA por línea) y la de Erik
+  // (solo «TOTAL FACTURA», fisioterapia exenta de IVA).
+  function parseEmitida(texto, nombre, opciones) {
+    opciones = opciones || {};
+    const t = limpiar(texto);
+    const plano = t.replace(/\s+/g, " ").trim();
+    const avisos = [];
+    const imp = (s) => { const v = numero(s); return isFinite(v) ? Math.round(v * 100) / 100 : NaN; };
+    // Total
+    let total = NaN;
+    for (const re of [/(?:amount\s*due|total\s*a\s*pagar|total\s*factura)\s*:?\s*(?:€\s*)?(\d[\d.,]*\d)/gi, /(?:importe\s*total|total\s*(?!parcial))\s*:?\s*(?:€\s*)?(\d[\d.,]*\d)/gi]) {
+      const m = [...plano.matchAll(re)].pop();
+      if (m) { total = imp(m[1]); if (isFinite(total)) break; }
+    }
+    if (!isFinite(total)) { avisos.push("total"); total = 0; }
+    // Base e IVA: filas con «base · IVA · total» (o «exento · total»)
+    let base = 0, iva = 0, hayDesglose = false;
+    for (const linea of t.split("\n")) {
+      const cantidades = linea.match(/\d{1,3}(?:[.,]\d{3})*[.,]\d{2}(?!\d)/g) || [];
+      if (!cantidades.length) continue;
+      const v = cantidades.map(imp);
+      if (/exempt|exent/i.test(linea) && v.length >= 1) { base += v[v.length - 1]; hayDesglose = true; }
+      else if (v.length >= 3 && Math.abs(v[v.length - 3] + v[v.length - 2] - v[v.length - 1]) < 0.03) { base += v[v.length - 3]; iva += v[v.length - 2]; hayDesglose = true; }
+    }
+    let notas = "";
+    if (!hayDesglose || Math.abs(base + iva - total) > 0.05) {
+      base = total; iva = 0;
+      notas = /fisio/i.test(plano) ? "Fisioterapia, exenta de IVA" : "Sin desglose de IVA en la factura: se toma todo como base";
+    } else if (iva === 0) notas = "Exenta de IVA";
+    // Número, fecha y cliente
+    const nm = plano.match(/\b([A-Z]{1,2}-?\d{4}-\d{3,4})\b/) || String(nombre || "").match(/\b([A-Z]{1,2}-?\d{4}-\d{3,4})\b/);
+    const numeroFra = nm ? nm[1] : "";
+    const fecha = fechaDe(t) || opciones.fechaArchivo || null;
+    let cliente = "";
+    const cm = plano.match(/(?:client details|datos del cliente)\s+(.+?)(?:\s+(?:ID|NIF|CIF|Tax|DNI)\b|\s+(?:SUPPLIER|DATOS DEL PROVEEDOR))/i) || plano.match(/\bCliente\s+(.+?)\s+Fecha\b/);
+    if (cm) cliente = cm[1].trim().slice(0, 80);
+    if (!cliente) { const sp = plano.match(/(?:services provided to|servicios prestados a)\s+(.+?)\s+(?:Quantity|Cantidad)/i); if (sp) cliente = sp[1].trim().slice(0, 80); }
+    if (!fecha) avisos.push("fecha");
+    return {
+      fila: { fecha: fecha || opciones.fechaArchivo || "", numero: numeroFra, cliente: cliente || "Sin identificar", base_cents: cents(base), iva_cents: cents(iva), total_cents: cents(total), notas },
+      avisos
+    };
+  }
+
   // ---------- Lectura de PDF (navegador) ----------
   const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
   const PDFJS_WORKER = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
@@ -318,6 +363,24 @@
     return resultado;
   }
 
+  // Recorre Drive › facturas › Mes y devuelve los archivos de todas las carpetas «Ingresos».
+  async function archivosDeIngresos() {
+    const resultado = [];
+    const cola = [{ id: RAIZ_FACTURAS, enIngresos: false, nivel: 0 }];
+    while (cola.length) {
+      const { id, enIngresos, nivel } = cola.shift();
+      const hijos = await listar(`'${id}' in parents and trashed = false`);
+      for (const f of hijos) {
+        if (esCarpeta(f)) {
+          const n = normaliza(f.name);
+          if (n === "gastos" || nivel > 5) continue;
+          cola.push({ id: f.id, enIngresos: enIngresos || n === "ingresos", nivel: nivel + 1 });
+        } else if (enIngresos) resultado.push(f);
+      }
+    }
+    return resultado;
+  }
+
   const idDeUrl = (u) => { const m = String(u || "").match(/\/d\/([^/?#]+)/); return m ? m[1] : null; };
 
   // ---------- Sincronización ----------
@@ -328,6 +391,59 @@
     if (!sb) throw new Error("La Caja no está conectada.");
     estado("Conectando con Drive…");
     await pedirToken(!!interactivo);
+    const r = await sincronizarGastos(sb, usuario, estado);
+    try {
+      r.ingresos = await sincronizarIngresos(sb, usuario, estado);
+    } catch (e) {
+      if (String(e.message) === "DRIVE_API_APAGADA") throw e;
+      r.ingresos = { revisados: 0, nuevas: [], revisar: [], error: String(e.message || e) };
+    }
+    return r;
+  }
+
+  // Facturas emitidas (carpetas «Ingresos») → tabla conta_facturas_emitidas.
+  async function sincronizarIngresos(sb, usuario, estado) {
+    estado("Buscando facturas emitidas en Drive…");
+    const archivos = await archivosDeIngresos();
+    const ex = await sb.from("conta_facturas_emitidas").select("archivo_url,numero");
+    if (ex.error) throw new Error("No se han podido leer las facturas emitidas: " + ex.error.message);
+    const ya = new Set(ex.data.map((g) => idDeUrl(g.archivo_url)).filter(Boolean));
+    const numeros = new Set(ex.data.filter((g) => g.numero).map((g) => normaliza(g.numero)));
+    const nuevos = archivos.filter((f) => !ya.has(f.id) && /pdf|image\//.test(f.mimeType));
+    const insertar = [], nuevas = [], revisar = [];
+    let n = 0;
+    for (const f of nuevos) {
+      n += 1;
+      estado(`Leyendo factura emitida ${n} de ${nuevos.length}: ${f.name}`);
+      const url = "https://drive.google.com/file/d/" + f.id + "/view";
+      let fila = null;
+      try {
+        if (/pdf/.test(f.mimeType)) {
+          const texto = await textoPdf(await drive("files/" + f.id, { alt: "media" }, true));
+          if (texto.replace(/\s/g, "").length > 20) {
+            const r = parseEmitida(texto, f.name, { fechaArchivo: (f.createdTime || "").slice(0, 10) });
+            fila = r.fila;
+            if (r.avisos.length) fila.notas = ("REVISAR (" + r.avisos.join(", ") + "). " + fila.notas).trim();
+          }
+        }
+      } catch (e) {
+        if (String(e.message) === "DRIVE_API_APAGADA") throw e;
+      }
+      if (!fila) fila = { fecha: (f.createdTime || "").slice(0, 10), numero: "", cliente: "REVISAR: " + f.name, base_cents: 0, iva_cents: 0, total_cents: 0, notas: "REVISAR: es una foto o un PDF sin texto, no se ha podido leer el importe." };
+      if (fila.numero && numeros.has(normaliza(fila.numero)) && !/REVISAR/.test(fila.notas)) continue; // misma factura ya apuntada
+      if (fila.numero) numeros.add(normaliza(fila.numero));
+      insertar.push({ ...fila, archivo_url: url, creado_por: "sincronización Drive" + (usuario ? " (" + usuario + ")" : "") });
+      (/REVISAR/.test(fila.notas) ? revisar : nuevas).push({ archivo: f.name, ...fila });
+    }
+    if (insertar.length) {
+      estado("Guardando facturas emitidas…");
+      const r = await sb.rpc("conta_importar_facturas_emitidas", { filas: insertar });
+      if (r.error) throw new Error("No se han podido guardar las facturas emitidas: " + r.error.message);
+    }
+    return { revisados: archivos.length, nuevas, revisar };
+  }
+
+  async function sincronizarGastos(sb, usuario, estado) {
     estado("Buscando facturas en Drive…");
     const archivos = await archivosDeGastos();
     const ex = await sb.from("conta_gastos").select("archivo_url,factura,proveedor");
@@ -375,5 +491,5 @@
     return { revisados: archivos.length, nuevas, revisar, omitidas };
   }
 
-  return { parseFactura, sincronizar, hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
+  return { parseFactura, parseEmitida, sincronizar, hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
 });

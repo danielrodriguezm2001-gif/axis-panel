@@ -1720,7 +1720,7 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
 // Menú lateral: grupos y sus apartados (subpestañas).
 const GRUPOS_NAV = [
   { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
-  { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"], ["conta", "Contabilidad"]] },
+  { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"], ["conta", "Contabilidad"], ["gestoria", "Facturación"]] },
   { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
   { id: "gestion", label: "Clientes y bonos", ico: "gestion", items: [["gestion", "Gesti\xF3n"]] },
   { id: "ajustes", label: "Ajustes", ico: "ajustes", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
@@ -1975,18 +1975,173 @@ async function sincronizarFacturasDrive({ caja, interactivo, onEstado }) {
     const r = await window.FacturasDrive.sincronizar({ sb: window.__cajaSb, usuario: caja.sesion && caja.sesion.user ? caja.sesion.user.email : "", interactivo, onEstado });
     SINC_DRIVE_ULTIMA = Date.now();
     const n = r.nuevas.length + r.revisar.length;
-    if (!n) return `Facturas de Drive al día (${r.revisados} revisadas, ninguna nueva).`;
+    const ing = r.ingresos || { nuevas: [], revisar: [], revisados: 0 };
+    const ni = ing.nuevas.length + ing.revisar.length;
+    if (!n && !ni) return `Facturas de Drive al día (${r.revisados} de gastos y ${ing.revisados} emitidas revisadas, ninguna nueva).${ing.error ? " ⚠️ Facturas emitidas: " + ing.error : ""}`;
     const eur = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
-    const partes = r.nuevas.map((x) => `${x.proveedor} ${eur(x.total_cents)}`);
-    let m = `✅ ${n} gasto(s) nuevo(s) apuntado(s) desde Drive: ${partes.join(" · ")}.`;
-    if (r.revisar.length) m += ` ⚠️ ${r.revisar.length} para revisar a mano (aparecen como «REVISAR»).`;
-    return m;
+    const trozos = [];
+    if (n) {
+      const partes = r.nuevas.map((x) => `${x.proveedor} ${eur(x.total_cents)}`);
+      trozos.push(`✅ ${n} gasto(s) nuevo(s) apuntado(s) desde Drive: ${partes.join(" · ")}.`);
+      if (r.revisar.length) trozos.push(`⚠️ ${r.revisar.length} gasto(s) para revisar a mano (aparecen como «REVISAR»).`);
+    }
+    if (ni) {
+      trozos.push(`✅ ${ing.nuevas.length} factura(s) emitida(s) nueva(s): ${ing.nuevas.map((x) => `${x.numero || x.archivo} ${eur(x.total_cents)}`).join(" · ") || "–"}.`);
+      if (ing.revisar.length) trozos.push(`⚠️ ${ing.revisar.length} factura(s) emitida(s) para revisar a mano.`);
+    }
+    if (ing.error) trozos.push("⚠️ Facturas emitidas: " + ing.error);
+    return trozos.join(" ");
   } catch (e) {
     if (String(e.message) === "DRIVE_API_APAGADA") return "⚠️ Falta activar la API de Google Drive en el proyecto de Google (un clic): https://console.developers.google.com/apis/api/drive.googleapis.com/overview?project=359527306675";
     return "⚠️ " + (e.message || e);
   } finally {
     SINC_DRIVE_EN_CURSO = false;
   }
+}
+
+// ---------- Facturación para la gestoría: total cobrado cada mes, con factura (Drive › Ingresos) y sin factura
+function GestoriaTab({ payments, caja }) {
+  const h = React.createElement;
+  const sb = window.__cajaSb;
+  const listo = !!sb && caja.estado === "ok";
+  const [facturas, setFacturas] = useState([]);
+  const [error, setError] = useState("");
+  const [driveMsg, setDriveMsg] = useState("");
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [copiado, setCopiado] = useState("");
+  const hoy = todayISO();
+  const [anio, setAnio] = useState(hoy.slice(0, 4));
+  const [mesSel, setMesSel] = useState(hoy.slice(0, 7));
+  const cargar = async () => {
+    if (!listo) return;
+    const r = await sb.from("conta_facturas_emitidas").select("*").order("fecha", { ascending: true }).range(0, 4999);
+    if (r.error) { setError("No se han podido leer las facturas emitidas (" + r.error.message + ")."); return; }
+    setError("");
+    setFacturas(r.data || []);
+  };
+  const lanzarDrive = async (interactivo) => {
+    setDriveBusy(true);
+    setDriveMsg("Conectando con Drive…");
+    const m = await sincronizarFacturasDrive({ caja, interactivo, onEstado: setDriveMsg });
+    setDriveMsg(m);
+    setDriveBusy(false);
+    await cargar();
+  };
+  useEffect(() => {
+    if (!listo) return;
+    cargar();
+    if (caja.puedeEditar && window.FacturasDrive && window.FacturasDrive.hayPermiso() && Date.now() - SINC_DRIVE_ULTIMA > 6e5) lanzarDrive(false);
+  }, [listo]);
+
+  // Total cobrado cada mes (lo que entra de verdad, con IVA): AimHarder, Caja y pagos externos.
+  const cobrado = useMemo(() => {
+    const m = {};
+    for (const p of payments) {
+      if (p.st !== "fin" || !(p.amt > 0) || !p.d) continue;
+      const k = (m[p.d.slice(0, 7)] = m[p.d.slice(0, 7)] || { total: 0, efectivo: 0, n: 0 });
+      k.total += p.amt;
+      k.n += 1;
+      if (p.met === "efectivo") k.efectivo += p.amt;
+    }
+    return m;
+  }, [payments]);
+  const porMes = useMemo(() => {
+    const m = {};
+    for (const f of facturas) {
+      const k = (m[f.fecha.slice(0, 7)] = m[f.fecha.slice(0, 7)] || { n: 0, total: 0, base: 0, iva: 0, lista: [] });
+      k.n += 1; k.total += f.total_cents / 100; k.base += f.base_cents / 100; k.iva += f.iva_cents / 100; k.lista.push(f);
+    }
+    return m;
+  }, [facturas]);
+  const filas = MESES_C.map((nombre, i) => {
+    const ym = `${anio}-${String(i + 1).padStart(2, "0")}`;
+    const c = cobrado[ym] || { total: 0, efectivo: 0, n: 0 }, f = porMes[ym] || { n: 0, total: 0, base: 0, iva: 0, lista: [] };
+    return { ym, nombre, total: c.total, efectivo: c.efectivo, nCobros: c.n, conFra: f.total, nFras: f.n, base: f.base, iva: f.iva, lista: f.lista, sinFra: c.total - f.total };
+  });
+  const tot = (k) => filas.reduce((a, f) => a + f[k], 0);
+  const sel = filas.find((f) => f.ym === mesSel) || { ym: mesSel, nombre: "", total: 0, efectivo: 0, nCobros: 0, conFra: 0, nFras: 0, base: 0, iva: 0, lista: [], sinFra: 0 };
+  const selFilas = (() => {
+    const c = cobrado[mesSel] || { total: 0, efectivo: 0, n: 0 }, f = porMes[mesSel] || { n: 0, total: 0, base: 0, iva: 0, lista: [] };
+    return { total: c.total, efectivo: c.efectivo, nCobros: c.n, conFra: f.total, nFras: f.n, base: f.base, iva: f.iva, lista: f.lista, sinFra: c.total - f.total };
+  })();
+  const eur = (v) => eurC(v);
+  const pct = (a, b) => b > 0 ? `${Math.round(a / b * 100)} %` : "–";
+  const resumenTexto = (ym, d) => [
+    `Facturación ${monthLabel(ym)}`,
+    `Total cobrado: ${eur(d.total)} (${d.nCobros} cobros; en efectivo ${eur(d.efectivo)})`,
+    `Con factura: ${eur(d.conFra)} (${d.nFras} facturas; base ${eur(d.base)} + IVA ${eur(d.iva)})`,
+    `Sin factura: ${eur(d.sinFra)}`,
+    "",
+    ...d.lista.map((f) => `${fmtDMY(f.fecha)} · ${f.numero || "s/n"} · ${f.cliente} · ${eur(f.total_cents / 100)}`)
+  ].join("\n");
+  const copiar = async (clave, texto) => {
+    try { await navigator.clipboard.writeText(texto); setCopiado(clave); setTimeout(() => setCopiado(""), 2000); } catch (e) { window.prompt("Copia este texto:", texto); }
+  };
+  const csv = () => {
+    const q = (x) => '"' + String(x == null ? "" : x).replace(/"/g, '""') + '"';
+    const num = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
+    const filasCsv = [["Fecha", "N.º factura", "Cliente", "Base", "IVA", "Total", "Enlace"], ...facturas.filter((f) => f.fecha.startsWith(anio)).map((f) => [f.fecha, f.numero, f.cliente, num(f.base_cents / 100), num(f.iva_cents / 100), num(f.total_cents / 100), f.archivo_url])];
+    const resumen = [[], ["Mes", "Total cobrado", "Con factura", "Sin factura"], ...filas.filter((f) => f.total || f.conFra).map((f) => [f.nombre + " " + anio, num(f.total), num(f.conFra), num(f.sinFra)])];
+    const texto = "﻿" + [...filasCsv, ...resumen].map((r) => r.map(q).join(";")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([texto], { type: "text/csv;charset=utf-8" }));
+    a.download = `facturacion-${anio}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+
+  const box = { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16, overflowX: "auto" };
+  const th = { padding: "7px 8px", borderBottom: "2px solid #12211B", fontSize: 12, textAlign: "right", whiteSpace: "nowrap" };
+  const td = { padding: "7px 8px", borderBottom: "1px solid #EDF1EF", fontSize: 13, textAlign: "right", whiteSpace: "nowrap" };
+  const tdT = { ...td, fontWeight: 800, borderTop: "2px solid #12211B" };
+  const kpi = (t, v, nota, c) => h("div", { key: t, style: { minWidth: 150 } }, h("div", { style: { fontSize: 12, color: C_MUTED } }, t), h("div", { className: "axis-display", style: { fontSize: 26, fontWeight: 700, color: c || C_INK } }, v), nota && h("div", { style: { fontSize: 12, color: C_MUTED } }, nota));
+  return h("div", { style: { padding: "14px 22px 30px", display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" } },
+    h("div", { style: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" } },
+      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "Año anterior" }, "←"),
+      h("b", { className: "axis-display", style: { fontSize: 24 } }, anio),
+      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "Año siguiente" }, "→"),
+      h("button", { className: "axis-btn ghost", onClick: csv, disabled: !facturas.length, title: "Descarga las facturas del año y el resumen por meses para la gestoría" }, "Descargar CSV del año"),
+      h("button", { className: "axis-btn primary", style: { marginLeft: "auto" }, disabled: driveBusy || !listo, title: "Lee las facturas nuevas de las carpetas «Ingresos» y «Gastos» de Drive", onClick: () => lanzarDrive(true) }, driveBusy ? "Sincronizando…" : "Sincronizar facturas de Drive")),
+    driveMsg && h("div", { role: "status", style: { ...box, fontSize: 13, background: /⚠️/.test(driveMsg) ? "#FFF7ED" : "#F0F7F2", borderColor: /⚠️/.test(driveMsg) ? "#F3D9B5" : "#CFE3D6", overflowWrap: "anywhere" } }, driveMsg),
+    !listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver las facturas emitidas, entra con tu usuario en la pestaña «Caja». Mientras tanto solo se ve el total cobrado."),
+    error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, error),
+    h("section", { style: box },
+      h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
+        kpi(`Total cobrado · ${anio}`, eur(tot("total"))),
+        kpi("Con factura", eur(tot("conFra")), `${tot("nFras")} facturas · ${pct(tot("conFra"), tot("total"))}`, C_GOOD),
+        kpi("Sin factura", eur(tot("sinFra")), pct(tot("sinFra"), tot("total")), tot("sinFra") < 0 ? C_BAD : C_WARN)),
+      h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes"), h("th", { style: th }, "Total cobrado"), h("th", { style: th }, "Con factura"), h("th", { style: th }, "Nº facturas"), h("th", { style: th }, "Sin factura"), h("th", { style: th }, "% con factura"), h("th", { style: th }, "Base facturada"), h("th", { style: th }, "IVA facturado"))),
+        h("tbody", null, filas.map((f) => h("tr", { key: f.ym, onClick: () => setMesSel(f.ym), style: { cursor: "pointer", background: f.ym === mesSel ? "#F4F7F5" : void 0 }, title: "Ver el detalle del mes" },
+          h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, f.nombre),
+          h("td", { style: td }, f.total ? eur(f.total) : "–"),
+          h("td", { style: { ...td, color: C_GOOD, fontWeight: 600 } }, f.conFra ? eur(f.conFra) : "–"),
+          h("td", { style: td }, f.nFras || "–"),
+          h("td", { style: { ...td, fontWeight: 700, color: f.sinFra < -0.005 ? C_BAD : f.total ? C_WARN : C_MUTED } }, f.total || f.conFra ? eur(f.sinFra) : "–"),
+          h("td", { style: { ...td, color: C_MUTED } }, pct(f.conFra, f.total)),
+          h("td", { style: { ...td, color: C_MUTED } }, f.base ? eur(f.base) : "–"),
+          h("td", { style: { ...td, color: C_MUTED } }, f.iva ? eur(f.iva) : "–"))),
+          h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total"), h("td", { style: tdT }, eur(tot("total"))), h("td", { style: tdT }, eur(tot("conFra"))), h("td", { style: tdT }, tot("nFras")), h("td", { style: tdT }, eur(tot("sinFra"))), h("td", { style: tdT }, pct(tot("conFra"), tot("total"))), h("td", { style: tdT }, eur(tot("base"))), h("td", { style: tdT }, eur(tot("iva")))))),
+      h("p", { style: { margin: "10px 0 0", fontSize: 12, color: C_MUTED } }, "Total cobrado = lo que ha entrado en el mes (AimHarder, Caja y pagos externos), con IVA e incluido el efectivo; los pendientes no cuentan. Con factura = facturas emitidas guardadas en Drive › facturas › mes › Ingresos, por la fecha de la factura. Sin factura = total cobrado − con factura. Si una factura es de un servicio cobrado fuera del panel, «Sin factura» puede salir negativo: en ese caso revisa ese mes.")),
+    h("section", { style: box },
+      h("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 } },
+        h("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, `Detalle · ${monthLabel(mesSel)}`),
+        h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) }),
+        h("button", { className: "axis-btn ghost", style: { marginLeft: "auto" }, onClick: () => copiar("mes", resumenTexto(mesSel, selFilas)) }, copiado === "mes" ? "✓ Copiado" : "Copiar resumen del mes")),
+      h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
+        kpi("Total cobrado", eur(selFilas.total), `${selFilas.nCobros} cobros · en efectivo ${eur(selFilas.efectivo)}`),
+        kpi("Con factura", eur(selFilas.conFra), `${selFilas.nFras} facturas · base ${eur(selFilas.base)} + IVA ${eur(selFilas.iva)}`, C_GOOD),
+        kpi("Sin factura", eur(selFilas.sinFra), pct(selFilas.sinFra, selFilas.total), selFilas.sinFra < 0 ? C_BAD : C_WARN)),
+      selFilas.lista.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, listo ? "Sin facturas emitidas este mes." : "Entra en la Caja para ver las facturas.") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 640 } },
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Fecha"), h("th", { style: { ...th, textAlign: "left" } }, "N.º"), h("th", { style: { ...th, textAlign: "left" } }, "Cliente"), h("th", { style: th }, "Base"), h("th", { style: th }, "IVA"), h("th", { style: th }, "Total"), h("th", { style: th }, ""))),
+        h("tbody", null, selFilas.lista.map((f) => h("tr", { key: f.id },
+          h("td", { style: { ...td, textAlign: "left" } }, fmtDMY(f.fecha)),
+          h("td", { style: { ...td, textAlign: "left", fontWeight: 600 } }, f.numero || "s/n"),
+          h("td", { style: { ...td, textAlign: "left", whiteSpace: "normal" } }, f.cliente, f.notas ? h("div", { style: { fontSize: 11, color: /REVISAR/.test(f.notas) ? C_WARN : C_MUTED } }, f.notas) : null),
+          h("td", { style: td }, eur(f.base_cents / 100)),
+          h("td", { style: { ...td, color: C_MUTED } }, f.iva_cents ? eur(f.iva_cents / 100) : "–"),
+          h("td", { style: { ...td, fontWeight: 700 } }, eur(f.total_cents / 100)),
+          h("td", { style: td }, f.archivo_url && h("a", { href: f.archivo_url, target: "_blank", rel: "noopener", style: { fontSize: 12, color: "#2563EB" } }, "Factura ↗"))))))));
 }
 
 function ContabilidadTab({ payments, areaDe, caja }) {
@@ -3113,7 +3268,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "conta" && React.createElement(ContabilidadTab, { payments, areaDe, caja }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "conta" && React.createElement(ContabilidadTab, { payments, areaDe, caja }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
     "input",
     {
       type: "color",
