@@ -886,6 +886,11 @@ const PERDONADAS = {
   "husa vallecillos": "2026-08-31",
   "sergio sanchez": "2026-11-30" // sus sesiones hasta noviembre fueron gratis
 };
+// Sesiones concretas que fueron gratis: no gastan ningún bono (aunque el cliente compre uno
+// después) y valen 0 €. Cliente (sin tildes) → fechas.
+const SESIONES_GRATIS = {
+  "emma stanley carneiro": ["2026-08-24"] // nutrición con Martí, perdonada; su bono de 3 (30/11) cubre desde el 30/11
+};
 const PREFS_CREDITO = {
   "Fisioterapia": [(c) => c.fam === "Fisioterapia", (c) => c.generic, (c) => c.fam === "Viaje"],
   "Entrenamiento personal": [(c) => c.fam === "Entrenamiento personal", (c) => c.fam === "Online", (c) => c.fam === "Viaje"],
@@ -1047,6 +1052,10 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
           dualSids.add(s.id);
           continue;
         }
+      }
+      if ((SESIONES_GRATIS[normName(cl)] || []).includes(s.date)) {
+        rows.push({ date: s.date, start: s.start, sid: s.id, coach, tipo, client: cl, value: 0, origen: "Sesión gratuita", seller: null, sinBono: false, perdonada: true });
+        continue;
       }
       let cr = reservado.get(s.id + "|" + cl) || null;
       if (cr) cr.left += 1;
