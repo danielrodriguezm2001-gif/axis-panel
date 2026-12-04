@@ -2078,58 +2078,68 @@ function GestoriaTab({ payments, caja, irASync }) {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
 
-  const box = { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16, overflowX: "auto" };
-  const th = { padding: "7px 8px", borderBottom: "2px solid #12211B", fontSize: 12, textAlign: "right", whiteSpace: "nowrap" };
-  const td = { padding: "7px 8px", borderBottom: "1px solid #EDF1EF", fontSize: 13, textAlign: "right", whiteSpace: "nowrap" };
-  const tdT = { ...td, fontWeight: 800, borderTop: "2px solid #12211B" };
-  const kpi = (t, v, nota, c) => h("div", { key: t, style: { minWidth: 150 } }, h("div", { style: { fontSize: 12, color: C_MUTED } }, t), h("div", { className: "axis-display", style: { fontSize: 26, fontWeight: 700, color: c || C_INK } }, v), nota && h("div", { style: { fontSize: 12, color: C_MUTED } }, nota));
-  return h("div", { style: { padding: "14px 22px 30px", display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" } },
-    h("div", { style: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" } },
-      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "Año anterior" }, "←"),
-      h("b", { className: "axis-display", style: { fontSize: 24 } }, anio),
-      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "Año siguiente" }, "→"),
-      h("button", { className: "axis-btn ghost", onClick: csv, disabled: !facturas.length, title: "Descarga las facturas del año y el resumen por meses para la gestoría" }, "Descargar CSV del año"),
+  const th = { padding: "9px 10px", borderBottom: "1px solid #E3E9E6", fontSize: 11.5, letterSpacing: ".06em", textTransform: "uppercase", fontWeight: 600, color: C_MUTED, textAlign: "right", whiteSpace: "nowrap" };
+  const td = { padding: "11px 10px", borderBottom: "1px solid #EDF1EF", fontSize: 14, textAlign: "right", whiteSpace: "nowrap" };
+  const tdT = { ...td, fontWeight: 800, borderTop: "2px solid #12211B", borderBottom: "none", background: "#F1F5F3" };
+  const kpi = (t, v, nota, c) => h("div", { key: t, className: "ct-kpi", style: { "--k": c || "#C9D2CD" } }, h("div", { className: "t" }, t), h("div", { className: "v", style: { color: c && c !== "#C9D2CD" ? c : C_INK } }, v), nota && h("div", { className: "n" }, nota));
+  const barra = (con, sin) => {
+    const total = Math.max(con, 0) + Math.max(sin, 0);
+    if (!(total > 0)) return h("div", { className: "ct-bar2" });
+    return h("div", { className: "ct-bar2", title: `Con factura ${pct(con, total)} · sin factura ${pct(Math.max(sin, 0), total)}` }, h("i", { className: "con", style: { width: `${Math.max(con, 0) / total * 100}%` } }), h("i", { className: "sin", style: { width: `${Math.max(sin, 0) / total * 100}%` } }));
+  };
+  const hayMes = (f) => f.total || f.conFra;
+  return h("div", { className: "ct-page" },
+    h("div", { className: "ct-bar" },
+      h("div", { className: "ct-year" },
+        h("button", { onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "Año anterior" }, "←"),
+        h("b", { className: "axis-display" }, anio),
+        h("button", { onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "Año siguiente" }, "→")),
       h("button", { className: "axis-btn ghost", onClick: cargar, disabled: !listo, title: "Vuelve a leer las facturas ya guardadas" }, "Actualizar"),
-      h("span", { style: { marginLeft: "auto", fontSize: 13, color: C_MUTED } }, "Las facturas de la carpeta «Ingresos» de Drive se leen solas al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización"))),
-    !listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver las facturas emitidas, entra con tu usuario en la pestaña «Caja». Mientras tanto solo se ve el total cobrado."),
-    error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, error),
-    h("section", { style: box },
-      h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
-        kpi(`Total cobrado · ${anio}`, eur(tot("total"))),
-        kpi("Con factura", eur(tot("conFra")), `${tot("nFras")} facturas · ${pct(tot("conFra"), tot("total"))}`, C_GOOD),
-        kpi("Sin factura", eur(tot("sinFra")), pct(tot("sinFra"), tot("total")), tot("sinFra") < 0 ? C_BAD : C_WARN)),
-      h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
-        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes"), h("th", { style: th }, "Total cobrado"), h("th", { style: th }, "Con factura"), h("th", { style: th }, "Nº facturas"), h("th", { style: th }, "Sin factura"), h("th", { style: th }, "% con factura"), h("th", { style: th }, "Base facturada"), h("th", { style: th }, "IVA facturado"))),
-        h("tbody", null, filas.map((f) => h("tr", { key: f.ym, onClick: () => setMesSel(f.ym), style: { cursor: "pointer", background: f.ym === mesSel ? "#F4F7F5" : void 0 }, title: "Ver el detalle del mes" },
+      h("button", { className: "axis-btn ghost", onClick: csv, disabled: !facturas.length, title: "Descarga las facturas del año y el resumen por meses para la gestoría" }, "Descargar CSV del año"),
+      h("span", { style: { marginLeft: "auto", fontSize: 13, color: C_MUTED } }, "Las facturas de «Ingresos» de Drive se leen al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización"))),
+    !listo && h("div", { className: "ct-aviso" }, "Para ver las facturas emitidas, entra con tu usuario en la pestaña «Caja». Mientras tanto solo se ve el total cobrado."),
+    error && h("div", { className: "ct-aviso", style: { color: C_BAD } }, error),
+    h("div", { className: "ct-kpis" },
+      kpi(`Total cobrado · ${anio}`, eur(tot("total")), `${tot("nCobros")} cobros`, "#12211B"),
+      kpi("Con factura", eur(tot("conFra")), `${tot("nFras")} facturas · ${pct(tot("conFra"), tot("total"))} del total`, C_GOOD),
+      kpi("Sin factura", eur(tot("sinFra")), `${pct(tot("sinFra"), tot("total"))} del total`, tot("sinFra") < -0.005 ? C_BAD : "#D98E2B")),
+    h("section", { className: "ct-card" },
+      h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, "Mes a mes"), h("small", null, "Pulsa un mes para ver sus facturas")),
+      h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 820 } },
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes"), h("th", { style: th }, "Total cobrado"), h("th", { style: th }, "Con factura"), h("th", { style: th }, "Sin factura"), h("th", { style: { ...th, textAlign: "left", minWidth: 130 } }, "Reparto"), h("th", { style: th }, "Facturas"), h("th", { style: th }, "Base"), h("th", { style: th }, "IVA"))),
+        h("tbody", null, filas.map((f) => h("tr", { key: f.ym, className: "clic" + (f.ym === mesSel ? " sel" : ""), onClick: () => setMesSel(f.ym), title: "Ver el detalle del mes" },
           h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, f.nombre),
-          h("td", { style: td }, f.total ? eur(f.total) : "–"),
+          h("td", { style: { ...td, fontWeight: 600 } }, f.total ? eur(f.total) : "–"),
           h("td", { style: { ...td, color: C_GOOD, fontWeight: 600 } }, f.conFra ? eur(f.conFra) : "–"),
-          h("td", { style: td }, f.nFras || "–"),
-          h("td", { style: { ...td, fontWeight: 700, color: f.sinFra < -0.005 ? C_BAD : f.total ? C_WARN : C_MUTED } }, f.total || f.conFra ? eur(f.sinFra) : "–"),
-          h("td", { style: { ...td, color: C_MUTED } }, pct(f.conFra, f.total)),
+          h("td", { style: { ...td, fontWeight: 700, color: f.sinFra < -0.005 ? C_BAD : hayMes(f) ? "#B45309" : C_MUTED } }, hayMes(f) ? eur(f.sinFra) : "–"),
+          h("td", { style: { ...td, textAlign: "left" } }, hayMes(f) ? barra(f.conFra, f.sinFra) : null),
+          h("td", { style: { ...td, color: C_MUTED } }, f.nFras || "–"),
           h("td", { style: { ...td, color: C_MUTED } }, f.base ? eur(f.base) : "–"),
-          h("td", { style: { ...td, color: C_MUTED } }, f.iva ? eur(f.iva) : "–"))),
-          h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total"), h("td", { style: tdT }, eur(tot("total"))), h("td", { style: tdT }, eur(tot("conFra"))), h("td", { style: tdT }, tot("nFras")), h("td", { style: tdT }, eur(tot("sinFra"))), h("td", { style: tdT }, pct(tot("conFra"), tot("total"))), h("td", { style: tdT }, eur(tot("base"))), h("td", { style: tdT }, eur(tot("iva")))))),
-      h("p", { style: { margin: "10px 0 0", fontSize: 12, color: C_MUTED } }, "Total cobrado = lo que ha entrado en el mes (AimHarder, Caja y pagos externos), con IVA e incluido el efectivo; los pendientes no cuentan. Con factura = facturas emitidas guardadas en Drive › facturas › mes › Ingresos, por la fecha de la factura. Sin factura = total cobrado − con factura. Si una factura es de un servicio cobrado fuera del panel, «Sin factura» puede salir negativo: en ese caso revisa ese mes.")),
-    h("section", { style: box },
-      h("div", { style: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 10 } },
-        h("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, `Detalle · ${monthLabel(mesSel)}`),
+          h("td", { style: { ...td, color: C_MUTED } }, f.iva ? eur(f.iva) : "–")))),
+        h("tfoot", null, h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total " + anio), h("td", { style: tdT }, eur(tot("total"))), h("td", { style: { ...tdT, color: C_GOOD } }, eur(tot("conFra"))), h("td", { style: tdT }, eur(tot("sinFra"))), h("td", { style: tdT }), h("td", { style: tdT }, tot("nFras")), h("td", { style: tdT }, eur(tot("base"))), h("td", { style: tdT }, eur(tot("iva")))))),
+      h("div", { style: { display: "flex", gap: 16, fontSize: 12.5, color: C_MUTED, marginTop: 10, flexWrap: "wrap" } },
+        h("span", null, h("i", { style: { display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#2E7D4F", marginRight: 6 } }), "Con factura"),
+        h("span", null, h("i", { style: { display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#E0A458", marginRight: 6 } }), "Sin factura")),
+      h("p", { className: "ct-note" }, "Total cobrado = lo que ha entrado en el mes (AimHarder, Caja y pagos externos), con IVA e incluido el efectivo; los pendientes no cuentan. Con factura = facturas emitidas guardadas en Drive › facturas › mes › Ingresos, por la fecha de la factura. Sin factura = total cobrado − con factura. Si una factura es de un servicio cobrado fuera del panel, «Sin factura» puede salir negativo: en ese caso revisa ese mes.")),
+    h("section", { className: "ct-card" },
+      h("div", { className: "ct-h" },
+        h("h2", { className: "axis-display" }, `Detalle · ${monthLabel(mesSel)}`),
         h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) }),
-        h("button", { className: "axis-btn ghost", style: { marginLeft: "auto" }, onClick: () => copiar("mes", resumenTexto(mesSel, selFilas)) }, copiado === "mes" ? "✓ Copiado" : "Copiar resumen del mes")),
-      h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
-        kpi("Total cobrado", eur(selFilas.total), `${selFilas.nCobros} cobros · en efectivo ${eur(selFilas.efectivo)}`),
+        h("button", { className: "axis-btn ghost", style: { marginLeft: "auto" }, onClick: () => copiar("mes", resumenTexto(mesSel, selFilas)) }, copiado === "mes" ? "✓ Copiado" : "Copiar resumen para la gestoría")),
+      h("div", { className: "ct-kpis", style: { marginBottom: 16 } },
+        kpi("Total cobrado", eur(selFilas.total), `${selFilas.nCobros} cobros · efectivo ${eur(selFilas.efectivo)}`, "#12211B"),
         kpi("Con factura", eur(selFilas.conFra), `${selFilas.nFras} facturas · base ${eur(selFilas.base)} + IVA ${eur(selFilas.iva)}`, C_GOOD),
-        kpi("Sin factura", eur(selFilas.sinFra), pct(selFilas.sinFra, selFilas.total), selFilas.sinFra < 0 ? C_BAD : C_WARN)),
-      selFilas.lista.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, listo ? "Sin facturas emitidas este mes." : "Entra en la Caja para ver las facturas.") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 640 } },
+        kpi("Sin factura", eur(selFilas.sinFra), `${pct(selFilas.sinFra, selFilas.total)} del total`, selFilas.sinFra < -0.005 ? C_BAD : "#D98E2B")),
+      selFilas.lista.length === 0 ? h("div", { className: "ct-empty" }, listo ? "Sin facturas emitidas este mes." : "Entra en la Caja para ver las facturas.") : h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 640 } },
         h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Fecha"), h("th", { style: { ...th, textAlign: "left" } }, "N.º"), h("th", { style: { ...th, textAlign: "left" } }, "Cliente"), h("th", { style: th }, "Base"), h("th", { style: th }, "IVA"), h("th", { style: th }, "Total"), h("th", { style: th }, ""))),
         h("tbody", null, selFilas.lista.map((f) => h("tr", { key: f.id },
-          h("td", { style: { ...td, textAlign: "left" } }, fmtDMY(f.fecha)),
-          h("td", { style: { ...td, textAlign: "left", fontWeight: 600 } }, f.numero || "s/n"),
-          h("td", { style: { ...td, textAlign: "left", whiteSpace: "normal" } }, f.cliente, f.notas ? h("div", { style: { fontSize: 11, color: /REVISAR/.test(f.notas) ? C_WARN : C_MUTED } }, f.notas) : null),
+          h("td", { style: { ...td, textAlign: "left", color: C_MUTED } }, fmtDMY(f.fecha)),
+          h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, f.numero || "s/n"),
+          h("td", { style: { ...td, textAlign: "left", whiteSpace: "normal" } }, f.cliente, " ", h("span", { className: "ct-chip" + (/REVISAR/.test(f.notas) ? " warn" : f.iva_cents ? "" : " ok") }, /REVISAR/.test(f.notas) ? "Revisar" : f.iva_cents ? "Con IVA" : "Exenta"), /REVISAR/.test(f.notas) ? h("div", { style: { fontSize: 11.5, color: "#B45309" } }, f.notas) : null),
           h("td", { style: td }, eur(f.base_cents / 100)),
           h("td", { style: { ...td, color: C_MUTED } }, f.iva_cents ? eur(f.iva_cents / 100) : "–"),
-          h("td", { style: { ...td, fontWeight: 700 } }, eur(f.total_cents / 100)),
-          h("td", { style: td }, f.archivo_url && h("a", { href: f.archivo_url, target: "_blank", rel: "noopener", style: { fontSize: 12, color: "#2563EB" } }, "Factura ↗"))))))));
+          h("td", { style: { ...td, fontWeight: 800 } }, eur(f.total_cents / 100)),
+          h("td", { style: td }, f.archivo_url && h("a", { href: f.archivo_url, target: "_blank", rel: "noopener", style: { fontSize: 12.5, color: "#2563EB", textDecoration: "none", fontWeight: 600 } }, "Abrir ↗"))))))));
 }
 
 function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
@@ -2233,11 +2243,11 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
     }
   };
 
-  const box = { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16, overflowX: "auto" };
-  const th = { padding: "7px 8px", borderBottom: "2px solid #12211B", fontSize: 12, textAlign: "right", whiteSpace: "nowrap" };
-  const td = { padding: "7px 8px", borderBottom: "1px solid #EDF1EF", fontSize: 13, textAlign: "right", whiteSpace: "nowrap" };
+  const box = { background: "#fff", border: "1px solid #E3E9E6", borderRadius: 16, padding: "18px 20px", overflowX: "auto", boxShadow: "0 1px 2px rgba(18,33,27,.04)" };
+  const th = { padding: "9px 10px", borderBottom: "1px solid #E3E9E6", fontSize: 11.5, letterSpacing: ".06em", textTransform: "uppercase", fontWeight: 600, color: C_MUTED, textAlign: "right", whiteSpace: "nowrap" };
+  const td = { padding: "10px", borderBottom: "1px solid #EDF1EF", fontSize: 14, textAlign: "right", whiteSpace: "nowrap" };
   const lbl = { fontSize: 12, color: C_MUTED, display: "grid", gap: 3 };
-  const seg = (opciones, valor, setValor) => h("span", { style: { display: "inline-flex", gap: 4 } }, opciones.map(([v, t]) => h("button", { key: String(v), type: "button", className: "axis-btn", onClick: () => setValor(v), style: { padding: "5px 12px", background: valor === v ? "#12211B" : "#fff", color: valor === v ? "#fff" : "#12211B", border: "1px solid #C9D2CD" } }, t)));
+  const seg = (opciones, valor, setValor) => h("span", { className: "ct-seg" }, opciones.map(([v, t]) => h("button", { key: String(v), type: "button", className: valor === v ? "on" : "", onClick: () => setValor(v) }, t)));
   const color = (n) => n < 0 ? C_BAD : C_GOOD;
   const etiquetaImp = conIva ? "con IVA" : "sin IVA (base)";
   // Gráfico: barras de ingresos y gastos por mes y línea del resultado (puede ser negativo).
@@ -2272,19 +2282,20 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
         h("span", null, h("span", { style: { display: "inline-block", width: 14, height: 2, background: "#12211B", marginRight: 5, verticalAlign: "middle" } }), "Resultado del mes")));
   })();
 
-  return h("div", { style: { padding: "14px 22px 30px", display: "grid", gap: 16, gridTemplateColumns: "minmax(0, 1fr)" } },
-    !esGastos && h("div", { style: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" } },
-      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "A\xF1o anterior" }, "←"),
-      h("b", { className: "axis-display", style: { fontSize: 24 } }, anio),
-      h("button", { className: "axis-btn ghost", onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "A\xF1o siguiente" }, "→"),
+  return h("div", { className: "ct-page" },
+    !esGastos && h("div", { className: "ct-bar" },
+      h("div", { className: "ct-year" },
+        h("button", { onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "A\xF1o anterior" }, "←"),
+        h("b", { className: "axis-display" }, anio),
+        h("button", { onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "A\xF1o siguiente" }, "→")),
       seg([[false, "Todo"], [true, "Sin efectivo"]], sinEfectivo, setSinEfectivo),
       seg([[true, "Con IVA"], [false, "Sin IVA"]], conIva, setConIva)),
     esGastos && h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Las facturas de la carpeta «Gastos» de Drive se apuntan solas al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización")),
     !conta.listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver y apuntar los gastos, entra con tu usuario en la pesta\xF1a \xABCaja\xBB. Mientras tanto solo se ven los ingresos."),
     conta.error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, conta.error),
     !esGastos && h("section", { style: box },
-      h("div", { style: { display: "flex", gap: 28, flexWrap: "wrap", marginBottom: 12 } },
-        [["Ingresos cobrados", tot("ingresos"), C_INK], ["Gastos", tot("gastos"), C_INK], ["Resultado", tot("resultado"), color(tot("resultado"))], ["IVA a pagar (rep. − sop.)", tot("ivaRep") - tot("ivaSop"), C_INK]].map(([t, v, c]) => h("div", { key: t }, h("div", { style: { fontSize: 12, color: C_MUTED } }, t, " \xB7 ", anio), h("div", { className: "axis-display", style: { fontSize: 28, fontWeight: 700, color: c } }, eurC(v))))),
+      h("div", { className: "ct-kpis", style: { marginBottom: 14 } },
+        [["Ingresos cobrados", tot("ingresos"), C_INK, C_GOOD], ["Gastos", tot("gastos"), C_INK, C_BAD], ["Resultado", tot("resultado"), color(tot("resultado")), "#12211B"], ["IVA a pagar (rep. − sop.)", tot("ivaRep") - tot("ivaSop"), C_INK, "#D98E2B"]].map(([t, v, c, k]) => h("div", { key: t, className: "ct-kpi", style: { "--k": k } }, h("div", { className: "t" }, t, " \xB7 ", anio), h("div", { className: "v", style: { color: c } }, eurC(v))))),
       grafico,
       h("div", { style: { overflowX: "auto" } }, h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
         h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes"), h("th", { style: th }, "Ingresos"), h("th", { style: th }, "Gastos"), h("th", { style: th }, "Resultado"), h("th", { style: th }, "Acumulado"), h("th", { style: th }, "IVA repercutido"), h("th", { style: th }, "IVA soportado"), h("th", { style: th }, "IVA neto"))),
@@ -2300,7 +2311,7 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
           h("tr", null, h("td", { style: { ...td, textAlign: "left", fontWeight: 800, borderTop: "2px solid #12211B" } }, "Total"), ...["ingresos", "gastos", "resultado"].map((k) => h("td", { key: k, style: { ...td, fontWeight: 800, borderTop: "2px solid #12211B" } }, eurC(tot(k)))), h("td", { style: { ...td, borderTop: "2px solid #12211B" } }), ...["ivaRep", "ivaSop"].map((k) => h("td", { key: k, style: { ...td, fontWeight: 700, borderTop: "2px solid #12211B" } }, eurC(tot(k)))), h("td", { style: { ...td, fontWeight: 800, borderTop: "2px solid #12211B" } }, eurC(tot("ivaRep") - tot("ivaSop"))))))),
       h("p", { style: { margin: "10px 0 0", fontSize: 12, color: C_MUTED } }, `Importes ${etiquetaImp}${sinEfectivo ? ", sin los cobros ni los gastos en efectivo" : ", incluido el efectivo"}. Ingresos = lo cobrado (AimHarder, Caja y externos) por fecha de cobro; los pendientes no cuentan. El IVA de los ingresos se calcula con las reglas del panel (21 %; 0 % fisioterapia, nutrici\xF3n, psicolog\xEDa y valoraci\xF3n inicial suelta). Pulsa un mes para ver su detalle.`)),
     !esGastos && h("section", { style: box },
-      h("h2", { className: "axis-display", style: { margin: "0 0 8px", fontSize: 20, textTransform: "uppercase" } }, `IVA por trimestre \xB7 ${anio}`),
+      h("h2", { className: "axis-display", style: { margin: "0 0 12px", fontSize: 22, textTransform: "uppercase" } }, `IVA por trimestre \xB7 ${anio}`),
       h("table", { style: { borderCollapse: "collapse", minWidth: 420 } },
         h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Trimestre"), h("th", { style: th }, "Repercutido"), h("th", { style: th }, "Soportado"), h("th", { style: th }, "A pagar / (a compensar)"))),
         h("tbody", null, trimestres.map((t) => h("tr", { key: t.q }, h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, `${t.q}T`), h("td", { style: td }, eurC(t.rep)), h("td", { style: td }, eurC(t.sop)), h("td", { style: { ...td, fontWeight: 700, color: t.neto < 0 ? C_GOOD : C_INK } }, eurC(t.neto)))))),
@@ -3111,6 +3122,42 @@ function AxisPanel() {
     .sess-block { position:absolute; box-sizing:border-box; left:4px; right:4px; border-radius:10px; padding:6px 8px; color:#fff; overflow:hidden; box-shadow:0 1px 3px rgba(0,0,0,.18); cursor:pointer; transition:transform .12s; }
     .sess-block:hover { transform:scale(1.012); }
     @media (prefers-reduced-motion: reduce) { .sess-block { transition:none; } .sess-block:hover { transform:none; } .axis-btn { transition:none; } }
+    /* ===== Contabilidad: tarjetas, cifras y tablas ===== */
+    .ct-page { padding:18px 22px 36px; display:grid; gap:18px; grid-template-columns:minmax(0,1fr); max-width:1240px; }
+    .ct-bar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+    .ct-year { display:inline-flex; align-items:center; gap:2px; background:#fff; border:1px solid var(--line); border-radius:999px; padding:3px; }
+    .ct-year b { padding:0 10px; font-size:22px; }
+    .ct-year button { border:none; background:transparent; width:32px; height:32px; border-radius:50%; cursor:pointer; font-size:16px; color:var(--ink); }
+    .ct-year button:hover { background:var(--soft); }
+    .ct-seg { display:inline-flex; background:var(--soft); border-radius:999px; padding:3px; gap:2px; }
+    .ct-seg button { border:none; background:transparent; padding:6px 15px; border-radius:999px; font:600 13px 'Barlow',sans-serif; color:var(--muted); cursor:pointer; }
+    .ct-seg button.on { background:#fff; color:var(--ink); box-shadow:0 1px 2px rgba(18,33,27,.14); }
+    .ct-card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:18px 20px; box-shadow:0 1px 2px rgba(18,33,27,.04); overflow-x:auto; }
+    .ct-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; }
+    .ct-kpi { background:#fff; border:1px solid var(--line); border-radius:16px; padding:15px 18px 15px 22px; position:relative; overflow:hidden; box-shadow:0 1px 2px rgba(18,33,27,.04); }
+    .ct-kpi::before { content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:var(--k,#C9D2CD); }
+    .ct-kpi .t { font-size:11.5px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+    .ct-kpi .v { font-family:'Barlow Condensed','Barlow',sans-serif; font-size:34px; font-weight:700; line-height:1.1; margin-top:4px; }
+    .ct-kpi .n { font-size:12.5px; color:var(--muted); margin-top:3px; }
+    .ct-h { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0 0 14px; }
+    .ct-h h2 { margin:0; font-size:22px; text-transform:uppercase; }
+    .ct-h small { color:var(--muted); font-size:13px; }
+    .ct-table tbody tr.clic { cursor:pointer; transition:background .12s; }
+    .ct-table tbody tr.clic:hover { background:#F7FAF9; }
+    .ct-table tbody tr.sel { background:var(--accent-soft); }
+    .ct-table tbody tr.sel td:first-child { box-shadow:inset 4px 0 0 var(--accent); }
+    .ct-bar2 { display:flex; height:9px; border-radius:999px; overflow:hidden; background:#EDF1EF; min-width:120px; }
+    .ct-bar2 i { display:block; height:100%; }
+    .ct-bar2 .con { background:#2E7D4F; }
+    .ct-bar2 .sin { background:#E0A458; }
+    .ct-chip { display:inline-block; padding:1px 9px; border-radius:999px; font-size:11.5px; font-weight:600; background:var(--soft); color:var(--muted); vertical-align:1px; }
+    .ct-chip.ok { background:#E6F3EB; color:#1F6B3F; }
+    .ct-chip.warn { background:#FDF0DC; color:#8A5A00; }
+    .ct-note { font-size:12.5px; color:var(--muted); line-height:1.5; margin:12px 0 0; }
+    .ct-empty { border:1px dashed #C9D2CD; border-radius:12px; padding:22px; text-align:center; color:var(--muted); font-size:13.5px; }
+    .ct-aviso { border-radius:12px; padding:11px 14px; font-size:13px; background:#FFF7ED; border:1px solid #F3D9B5; color:#7A4A0B; }
+    .ct-ok { border-radius:12px; padding:11px 14px; font-size:13px; background:#F0F7F2; border:1px solid #CFE3D6; }
+    @media (max-width: 900px) { .ct-page { padding:14px 14px 30px; } .ct-kpi .v { font-size:28px; } }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
     .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
     .axis-subitem { text-align:left; border:none; background:transparent; padding:8px 10px; border-radius:8px; font:500 14px 'Barlow',sans-serif; color:rgba(255,255,255,.6); cursor:pointer; }
