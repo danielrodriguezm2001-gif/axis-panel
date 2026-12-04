@@ -3235,6 +3235,13 @@ function AxisPanel() {
     .eq-x { border:none; background:transparent; font-size:22px; line-height:1; color:#9AA8A1; width:30px; height:30px; border-radius:8px; cursor:pointer; }
     .eq-x:hover { background:#FBEAEA; color:#9B1C1C; }
     .eq-link { min-height:22px; }
+    .eq-acceso { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-top:10px; border-top:1px solid #EDF1EF; }
+    .eq-check { display:inline-flex; align-items:center; gap:8px; font:600 13.5px 'Barlow',sans-serif; cursor:pointer; }
+    .eq-check input { width:18px; height:18px; accent-color:var(--accent); cursor:pointer; }
+    .eq-check.off { opacity:.55; cursor:not-allowed; }
+    .eq-check.off input { cursor:not-allowed; }
+    .eq-rolcaja { border:1px solid var(--field); border-radius:8px; padding:3px 6px; font:500 12.5px 'Barlow',sans-serif; background:#fff; }
+    .eq-hint { font-size:12px; color:var(--muted); }
     .eq-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; align-items:end; }
     .eq-form label { display:grid; gap:4px; font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.03em; }
     .eq-colors { display:flex; gap:8px; flex-wrap:wrap; align-items:center; height:40px; }
@@ -3394,6 +3401,33 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado 
   const h = React.createElement;
   const [nuevo, setNuevo] = useState({ name: "", role: "Entrenador personal", email: "", color: COLORES_EQUIPO[coaches.length % COLORES_EQUIPO.length] });
   const [aviso, setAviso] = useState("");
+  const esAdmin = !!caja && caja.estado === "ok" && caja.rol === "admin";
+  const [accesos, setAccesos] = useState({}); // email → { rol, tiene_usuario }
+  const [accMsg, setAccMsg] = useState("");
+  const cargarAccesos = async () => {
+    const sb = window.__cajaSb;
+    if (!esAdmin || !sb) return;
+    const r = await sb.rpc("caja_estado_accesos");
+    if (r.error) return setAccMsg("No se han podido leer los accesos: " + r.error.message);
+    const m = {};
+    for (const a of r.data || []) m[a.email] = a;
+    setAccesos(m);
+  };
+  useEffect(() => { cargarAccesos(); }, [esAdmin]);
+  const claveEmail = (c) => String((c && c.email) || "").trim().toLowerCase();
+  const darAcceso = async (c, rol) => {
+    const sb = window.__cajaSb;
+    const r = await sb.rpc("caja_dar_acceso", { p_email: claveEmail(c), p_rol: rol, p_nombre: c.name });
+    setAccMsg(r.error ? "No se ha podido dar el acceso: " + r.error.message : "");
+    await cargarAccesos();
+  };
+  const quitarAcceso = async (c) => {
+    if (!window.confirm(`¿Quitar a ${c.name} el acceso a la Caja?`)) return;
+    const sb = window.__cajaSb;
+    const r = await sb.rpc("caja_quitar_acceso", { p_email: claveEmail(c) });
+    setAccMsg(r.error ? "No se ha podido quitar el acceso: " + r.error.message : "");
+    await cargarAccesos();
+  };
   const cambia = (i, patch) => setCoaches((p) => p.map((x, j) => j === i ? { ...x, ...patch } : x));
   const inicial = (n) => (String(n || "?").trim().charAt(0) || "?").toUpperCase();
   const anadir = (ev) => {
@@ -3429,9 +3463,23 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado 
             h("input", { className: "eq-name", value: c.name, onChange: (e) => cambia(i, { name: e.target.value }), "aria-label": "Nombre" }),
             h("select", { className: "eq-role", value: c.role, onChange: (e) => cambia(i, { role: e.target.value }), "aria-label": "Puesto" }, [...new Set([...ROLES_EQUIPO, c.role])].map((r) => h("option", { key: r, value: r }, r)))),
           h("button", { type: "button", className: "eq-x", title: `Quitar a ${c.name}`, "aria-label": `Quitar a ${c.name}`, onClick: () => quitar(i) }, "×")),
-        h("input", { className: "axis-input", type: "email", placeholder: "email@dominio.com", value: c.email || "", onChange: (e) => cambia(i, { email: e.target.value }), "aria-label": `Email de ${c.name}` }),
+        h("input", { className: "axis-input", type: "email", placeholder: "email@dominio.com", value: c.email || "", disabled: esAdmin && !!accesos[claveEmail(c)], title: esAdmin && accesos[claveEmail(c)] ? "Quita primero el acceso a la Caja para cambiar el email" : void 0, onChange: (e) => cambia(i, { email: e.target.value }), "aria-label": `Email de ${c.name}` }),
+        esAdmin && h("div", { className: "eq-acceso" }, (() => {
+          const a = accesos[claveEmail(c)];
+          const valido = emailValido(c.email);
+          const esAdminFila = !!a && a.rol === "admin";
+          return h(React.Fragment, null,
+            h("label", { className: "eq-check" + (!valido || esAdminFila ? " off" : "") },
+              h("input", { type: "checkbox", checked: !!a, disabled: !valido || esAdminFila, onChange: (e) => e.target.checked ? darAcceso(c, "editor") : quitarAcceso(c) }),
+              h("span", null, "Acceso a la Caja")),
+            a && !esAdminFila && h("select", { className: "eq-rolcaja", value: a.rol, onChange: (e) => darAcceso(c, e.target.value), "aria-label": "Permiso en la Caja" }, h("option", { value: "editor" }, "Puede editar"), h("option", { value: "lector" }, "Solo ver")),
+            esAdminFila && h("span", { className: "ct-chip ok" }, "Administrador"),
+            a && !a.tiene_usuario && h("span", { className: "ct-chip warn", title: "Tiene permiso, pero todavía no existe su usuario para entrar. Hay que crearlo en Supabase (Authentication)." }, "Falta crear su usuario"),
+            !valido && h("span", { className: "eq-hint" }, "Pon un email válido para poder darle acceso."));
+        })()),
         h("div", { className: "eq-link" },
           emailValido(c.email) ? h("span", { className: "ct-chip ok" }, "Calendario vinculado") : c.email ? h("span", { className: "ct-chip warn" }, "Email no válido") : h("span", { className: "ct-chip" }, "Sin email: no recibe sesiones"))))),
+      accMsg && h("div", { className: "ct-aviso", style: { marginTop: 12 } }, accMsg),
       h("p", { className: "ct-note" }, `${conEmail} de ${coaches.length} personas con email para el calendario. El nombre debe parecerse al que tiene la persona en AimHarder para que sus sesiones se le asignen solas.`)),
     h("section", { className: "eq-card" },
       h("h2", { className: "axis-display", style: { margin: "0 0 4px" } }, "Añadir persona"),
