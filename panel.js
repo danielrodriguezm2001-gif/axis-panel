@@ -2652,6 +2652,53 @@ function AxisPanel() {
   useEffect(() => {
     if (loaded) saveKey("axis-coaches", coaches);
   }, [coaches, loaded]);
+  // Equipo compartido en Supabase (axis_equipo): lo que se escribe en «Equipo y salas» se guarda ahí
+  // y llega a todos los ordenadores; los emails son los que reciben las sesiones en el calendario.
+  const [equipoEstado, setEquipoEstado] = useState({ st: "local", msg: "" });
+  const equipoRef = useRef({ listo: false, ultimo: "", ids: [] });
+  const filaEquipo = (c, i) => ({ id: c.id, nombre: c.name, rol: c.role || "Entrenador personal", color: c.color || "#6B7280", email: (c.email || "").trim(), orden: i });
+  const desdeFila = (r) => ({ id: r.id, name: r.nombre, role: r.rol, color: r.color, email: r.email || "" });
+  useEffect(() => {
+    const sb = window.__cajaSb;
+    if (!loaded || !sb || caja.estado !== "ok" || equipoRef.current.listo) return;
+    (async () => {
+      setEquipoEstado({ st: "cargando", msg: "Leyendo el equipo de Supabase…" });
+      const r = await sb.from("axis_equipo").select("*").order("orden", { ascending: true });
+      if (r.error) return setEquipoEstado({ st: "error", msg: "No se ha podido leer el equipo de Supabase: " + r.error.message });
+      const remotos = (r.data || []).map(desdeFila);
+      const fusion = remotos.map((c) => { const l = coaches.find((x) => x.id === c.id); return !c.email && l && l.email ? { ...c, email: l.email } : c; });
+      if (remotos.length) {
+        // Lo de Supabase manda: es el equipo común a todos los ordenadores.
+        setCoaches(fusion);
+        equipoRef.current = { listo: true, ultimo: JSON.stringify(remotos.map(filaEquipo)), ids: remotos.map((c) => c.id) };
+        setEquipoEstado({ st: "ok", msg: "Equipo sincronizado con Supabase." });
+      } else if (caja.puedeEditar) {
+        const filas = coaches.map(filaEquipo);
+        const w = await sb.from("axis_equipo").upsert(filas);
+        if (w.error) return setEquipoEstado({ st: "error", msg: "No se ha podido guardar el equipo: " + w.error.message });
+        equipoRef.current = { listo: true, ultimo: JSON.stringify(filas), ids: coaches.map((c) => c.id) };
+        setEquipoEstado({ st: "ok", msg: "Equipo guardado en Supabase." });
+      }
+    })();
+  }, [loaded, caja.estado]);
+  useEffect(() => {
+    const sb = window.__cajaSb;
+    const ref = equipoRef.current;
+    if (!ref.listo || !sb || !caja.puedeEditar) return;
+    const filas = coaches.map(filaEquipo);
+    const txt = JSON.stringify(filas);
+    if (txt === ref.ultimo) return;
+    setEquipoEstado({ st: "guardando", msg: "Guardando…" });
+    const t = setTimeout(async () => {
+      const w = await sb.from("axis_equipo").upsert(filas.map((f) => ({ ...f, updated_at: (/* @__PURE__ */ new Date()).toISOString() })));
+      const quitados = ref.ids.filter((id) => !coaches.some((c) => c.id === id));
+      const d = quitados.length ? await sb.from("axis_equipo").delete().in("id", quitados) : { error: null };
+      if (w.error || d.error) return setEquipoEstado({ st: "error", msg: "No se ha podido guardar en Supabase: " + (w.error || d.error).message });
+      equipoRef.current = { listo: true, ultimo: txt, ids: coaches.map((c) => c.id) };
+      setEquipoEstado({ st: "ok", msg: "Guardado en Supabase." });
+    }, 700);
+    return () => clearTimeout(t);
+  }, [coaches]);
   useEffect(() => {
     if (loaded) saveKey("axis-rooms", rooms);
   }, [rooms, loaded]);
@@ -3165,6 +3212,36 @@ function AxisPanel() {
     .ct-aviso { border-radius:12px; padding:11px 14px; font-size:13px; background:#FFF7ED; border:1px solid #F3D9B5; color:#7A4A0B; }
     .ct-ok { border-radius:12px; padding:11px 14px; font-size:13px; background:#F0F7F2; border:1px solid #CFE3D6; }
     @media (max-width: 900px) { .ct-page { padding:14px 14px 30px; } .ct-kpi .v { font-size:28px; } }
+    /* ===== Ajustes: Equipo y salas ===== */
+    .eq-page { padding:18px 22px 36px; display:grid; gap:18px; grid-template-columns:minmax(0,1fr); max-width:1100px; }
+    .eq-card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:20px 22px; box-shadow:0 1px 2px rgba(18,33,27,.04); }
+    .eq-head { display:flex; gap:16px; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; margin-bottom:16px; }
+    .eq-head h2, .eq-card > h2 { margin:0 0 4px; font-size:22px; text-transform:uppercase; }
+    .eq-head p, .eq-sub { margin:0; font-size:13.5px; color:var(--muted); max-width:620px; line-height:1.45; }
+    .eq-sub { margin-bottom:14px; }
+    .eq-pill { font-size:12.5px; font-weight:600; padding:5px 12px; border-radius:999px; background:var(--soft); color:var(--muted); white-space:nowrap; }
+    .eq-pill.ok { background:#E6F3EB; color:#1F6B3F; }
+    .eq-pill.warn { background:#FDF0DC; color:#8A5A00; }
+    .eq-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(310px,1fr)); gap:14px; }
+    .eq-person { border:1px solid var(--line); border-radius:14px; padding:14px; display:grid; gap:10px; position:relative; background:#fff; }
+    .eq-person::before { content:""; position:absolute; left:0; top:14px; bottom:14px; width:4px; border-radius:0 4px 4px 0; background:var(--c); }
+    .eq-top { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:12px; align-items:center; }
+    .eq-avatar { position:relative; width:44px; height:44px; border-radius:50%; background:var(--c); color:#fff; display:grid; place-items:center; font:700 19px 'Barlow Condensed','Barlow',sans-serif; cursor:pointer; overflow:hidden; }
+    .eq-avatar input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; }
+    .eq-who { display:grid; gap:2px; min-width:0; }
+    .eq-name { border:none; background:transparent; font:700 17px 'Barlow',sans-serif; color:var(--ink); padding:2px 4px; border-radius:6px; width:100%; }
+    .eq-name:hover, .eq-name:focus { background:var(--soft); outline:none; }
+    .eq-role { border:none; background:transparent; font:500 13px 'Barlow',sans-serif; color:var(--muted); padding:1px 2px; cursor:pointer; width:100%; }
+    .eq-x { border:none; background:transparent; font-size:22px; line-height:1; color:#9AA8A1; width:30px; height:30px; border-radius:8px; cursor:pointer; }
+    .eq-x:hover { background:#FBEAEA; color:#9B1C1C; }
+    .eq-link { min-height:22px; }
+    .eq-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; align-items:end; }
+    .eq-form label { display:grid; gap:4px; font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.03em; }
+    .eq-colors { display:flex; gap:8px; flex-wrap:wrap; align-items:center; height:40px; }
+    .eq-colors button { width:26px; height:26px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px var(--field); cursor:pointer; }
+    .eq-colors button.on { box-shadow:0 0 0 2px var(--ink); }
+    .eq-salas { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:10px; }
+    @media (max-width: 900px) { .eq-page { padding:14px 14px 30px; } }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
     .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
     .axis-subitem { text-align:left; border:none; background:transparent; padding:8px 10px; border-radius:8px; font:500 14px 'Barlow',sans-serif; color:rgba(255,255,255,.6); cursor:pointer; }
@@ -3307,25 +3384,68 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18, maxWidth: 760 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 4px", fontSize: 20, textTransform: "uppercase" } }, "Equipo"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 12px", fontSize: 13, color: "#5A6B63" } }, "El email es el que se a\xF1adir\xE1 como invitado dentro del archivo .ics. Sin email, el evento se genera igualmente pero sin invitado."), coaches.map((c, i) => /* @__PURE__ */ React.createElement("div", { key: c.id, className: "team-row" }, /* @__PURE__ */ React.createElement(
-    "input",
-    {
-      type: "color",
-      value: c.color,
-      style: { width: 34, height: 34, border: "none", background: "none", cursor: "pointer" },
-      onChange: (e) => setCoaches((p) => p.map((x, j) => j === i ? { ...x, color: e.target.value } : x)),
-      "aria-label": `Color de ${c.name}`
-    }
-  ), /* @__PURE__ */ React.createElement("input", { className: "axis-input", value: c.name, onChange: (e) => setCoaches((p) => p.map((x, j) => j === i ? { ...x, name: e.target.value } : x)) }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "#5A6B63" } }, c.role), /* @__PURE__ */ React.createElement(
-    "input",
-    {
-      className: "axis-input",
-      type: "email",
-      placeholder: "email@dominio.com",
-      value: c.email,
-      onChange: (e) => setCoaches((p) => p.map((x, j) => j === i ? { ...x, email: e.target.value } : x))
-    }
-  ), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", style: { padding: "4px 8px", fontSize: 12 }, title: `Quitar a ${c.name}`, onClick: () => setCoaches((p) => p.filter((x, j) => j !== i)) }, "Quitar"))), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", style: { marginTop: 4 }, onClick: () => setCoaches((p) => [...p, { id: uid(), name: "Nuevo coach", role: "Entrenador personal", color: "#6B7280", email: "" }]) }, "+ A\xF1adir coach")), /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 12px", fontSize: 20, textTransform: "uppercase" } }, "Salas"), rooms.map((r, i) => /* @__PURE__ */ React.createElement("div", { key: r.id, style: { marginBottom: 8, maxWidth: 260 } }, /* @__PURE__ */ React.createElement("input", { className: "axis-input", value: r.name, onChange: (e) => setRooms((p) => p.map((x, j) => j === i ? { ...x, name: e.target.value } : x)) }))))));
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado }));
+}
+// ---------- Ajustes › Equipo y salas: personas con su email (se guardan en Supabase) y salas
+const ROLES_EQUIPO = ["Entrenador personal", "Fisioterapeuta", "Nutricionista", "Entrenador personal / Fisio", "Recepción", "Otro"];
+const COLORES_EQUIPO = ["#0D9488", "#2563EB", "#D97706", "#9333EA", "#DB2777", "#0891B2", "#16A34A", "#DC2626", "#4F46E5", "#CA8A04"];
+const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || "").trim());
+function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado }) {
+  const h = React.createElement;
+  const [nuevo, setNuevo] = useState({ name: "", role: "Entrenador personal", email: "", color: COLORES_EQUIPO[coaches.length % COLORES_EQUIPO.length] });
+  const [aviso, setAviso] = useState("");
+  const cambia = (i, patch) => setCoaches((p) => p.map((x, j) => j === i ? { ...x, ...patch } : x));
+  const inicial = (n) => (String(n || "?").trim().charAt(0) || "?").toUpperCase();
+  const anadir = (ev) => {
+    ev.preventDefault();
+    const name = nuevo.name.trim();
+    if (!name) return setAviso("Escribe el nombre de la persona.");
+    if (nuevo.email.trim() && !emailValido(nuevo.email)) return setAviso("Ese email no parece válido.");
+    if (coaches.some((c) => nameKey(c.name) === nameKey(name))) return setAviso("Ya hay alguien con ese nombre.");
+    setCoaches((p) => [...p, { id: uid(), name, role: nuevo.role, color: nuevo.color, email: nuevo.email.trim() }]);
+    setNuevo({ name: "", role: "Entrenador personal", email: "", color: COLORES_EQUIPO[(coaches.length + 1) % COLORES_EQUIPO.length] });
+    setAviso("");
+  };
+  const quitar = (i) => {
+    const c = coaches[i];
+    if (window.confirm(`¿Quitar a ${c.name} del equipo? Sus sesiones pasarán a salir como «Sin asignar».`)) setCoaches((p) => p.filter((x, j) => j !== i));
+  };
+  const est = equipoEstado || { st: "local", msg: "" };
+  const pastilla = est.st === "ok" ? { t: "Guardado en Supabase", c: "ok" } : est.st === "guardando" || est.st === "cargando" ? { t: est.st === "guardando" ? "Guardando…" : "Cargando…", c: "" } : est.st === "error" ? { t: "Error al guardar", c: "warn" } : { t: caja && caja.estado === "ok" && !caja.puedeEditar ? "Solo lectura" : "Solo en este ordenador", c: "warn" };
+  const conEmail = coaches.filter((c) => emailValido(c.email)).length;
+  return h("div", { className: "eq-page" },
+    h("section", { className: "eq-card" },
+      h("div", { className: "eq-head" },
+        h("div", null,
+          h("h2", { className: "axis-display" }, "Equipo"),
+          h("p", null, "Da de alta aquí a cada persona con su email. Se guarda en Supabase, llega a todos los ordenadores y es el email al que se envían sus sesiones del calendario.")),
+        h("span", { className: "eq-pill " + pastilla.c, title: est.msg || "" }, pastilla.t)),
+      est.st === "error" && h("div", { className: "ct-aviso", style: { marginBottom: 12 } }, est.msg),
+      est.st === "local" && h("div", { className: "ct-aviso", style: { marginBottom: 12 } }, "Entra con tu usuario en la pestaña «Caja» para que los cambios se guarden en Supabase y lleguen al resto de ordenadores."),
+      h("div", { className: "eq-grid" }, coaches.map((c, i) => h("div", { key: c.id, className: "eq-person", style: { "--c": c.color } },
+        h("div", { className: "eq-top" },
+          h("label", { className: "eq-avatar", title: "Cambiar el color" }, inicial(c.name), h("input", { type: "color", value: c.color, onChange: (e) => cambia(i, { color: e.target.value }), "aria-label": `Color de ${c.name}` })),
+          h("div", { className: "eq-who" },
+            h("input", { className: "eq-name", value: c.name, onChange: (e) => cambia(i, { name: e.target.value }), "aria-label": "Nombre" }),
+            h("select", { className: "eq-role", value: c.role, onChange: (e) => cambia(i, { role: e.target.value }), "aria-label": "Puesto" }, [...new Set([...ROLES_EQUIPO, c.role])].map((r) => h("option", { key: r, value: r }, r)))),
+          h("button", { type: "button", className: "eq-x", title: `Quitar a ${c.name}`, "aria-label": `Quitar a ${c.name}`, onClick: () => quitar(i) }, "×")),
+        h("input", { className: "axis-input", type: "email", placeholder: "email@dominio.com", value: c.email || "", onChange: (e) => cambia(i, { email: e.target.value }), "aria-label": `Email de ${c.name}` }),
+        h("div", { className: "eq-link" },
+          emailValido(c.email) ? h("span", { className: "ct-chip ok" }, "Calendario vinculado") : c.email ? h("span", { className: "ct-chip warn" }, "Email no válido") : h("span", { className: "ct-chip" }, "Sin email: no recibe sesiones"))))),
+      h("p", { className: "ct-note" }, `${conEmail} de ${coaches.length} personas con email para el calendario. El nombre debe parecerse al que tiene la persona en AimHarder para que sus sesiones se le asignen solas.`)),
+    h("section", { className: "eq-card" },
+      h("h2", { className: "axis-display", style: { margin: "0 0 4px" } }, "Añadir persona"),
+      h("p", { className: "eq-sub" }, "Al añadirla se crea en Supabase y empieza a recibir sus sesiones en el calendario."),
+      h("form", { onSubmit: anadir, className: "eq-form" },
+        h("label", null, "Nombre", h("input", { className: "axis-input", value: nuevo.name, onChange: (e) => setNuevo({ ...nuevo, name: e.target.value }), placeholder: "Nombre y apellido, como en AimHarder" })),
+        h("label", null, "Puesto", h("select", { className: "axis-input", value: nuevo.role, onChange: (e) => setNuevo({ ...nuevo, role: e.target.value }) }, ROLES_EQUIPO.map((r) => h("option", { key: r, value: r }, r)))),
+        h("label", null, "Email", h("input", { className: "axis-input", type: "email", value: nuevo.email, onChange: (e) => setNuevo({ ...nuevo, email: e.target.value }), placeholder: "email@dominio.com" })),
+        h("div", { className: "eq-colors" }, COLORES_EQUIPO.map((col) => h("button", { key: col, type: "button", className: nuevo.color === col ? "on" : "", style: { background: col }, onClick: () => setNuevo({ ...nuevo, color: col }), "aria-label": "Color " + col }))),
+        h("button", { className: "axis-btn primary", type: "submit" }, "Añadir persona")),
+      aviso && h("p", { style: { margin: "10px 0 0", fontSize: 13, color: C_BAD } }, aviso)),
+    h("section", { className: "eq-card" },
+      h("h2", { className: "axis-display", style: { margin: "0 0 12px" } }, "Salas"),
+      h("div", { className: "eq-salas" }, rooms.map((r, i) => h("input", { key: r.id, className: "axis-input", value: r.name, "aria-label": "Nombre de la sala", onChange: (e) => setRooms((p) => p.map((x, j) => j === i ? { ...x, name: e.target.value } : x)) })))));
 }
 const rootEl = document.getElementById("root");
 ReactDOM.createRoot(rootEl).render(/* @__PURE__ */ React.createElement(AxisPanel, null));
