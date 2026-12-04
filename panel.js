@@ -2012,6 +2012,7 @@ function GestoriaTab({ payments, caja, irASync }) {
   const hoy = todayISO();
   const [anio, setAnio] = useState(hoy.slice(0, 4));
   const [mesSel, setMesSel] = useState(hoy.slice(0, 7));
+  const [sinEfectivo, setSinEfectivo] = useState(false);
   const cargar = async () => {
     if (!listo) return;
     const r = await sb.from("conta_facturas_emitidas").select("*").order("fecha", { ascending: true }).range(0, 4999);
@@ -2026,10 +2027,10 @@ function GestoriaTab({ payments, caja, irASync }) {
     const m = {};
     for (const p of payments) {
       if (p.st !== "fin" || !(p.amt > 0) || !p.d) continue;
-      const k = (m[p.d.slice(0, 7)] = m[p.d.slice(0, 7)] || { total: 0, efectivo: 0, n: 0 });
+      const k = (m[p.d.slice(0, 7)] = m[p.d.slice(0, 7)] || { total: 0, efectivo: 0, n: 0, nEf: 0 });
       k.total += p.amt;
       k.n += 1;
-      if (p.met === "efectivo") k.efectivo += p.amt;
+      if (p.met === "efectivo") { k.efectivo += p.amt; k.nEf += 1; }
     }
     return m;
   }, [payments]);
@@ -2041,22 +2042,27 @@ function GestoriaTab({ payments, caja, irASync }) {
     }
     return m;
   }, [facturas]);
+  // Con el filtro «Sin efectivo» se descuentan los cobros en efectivo del total cobrado.
+  const cobradoDe = (ym) => {
+    const c = cobrado[ym] || { total: 0, efectivo: 0, n: 0, nEf: 0 };
+    return sinEfectivo ? { total: c.total - c.efectivo, efectivo: 0, n: c.n - c.nEf } : { total: c.total, efectivo: c.efectivo, n: c.n };
+  };
   const filas = MESES_C.map((nombre, i) => {
     const ym = `${anio}-${String(i + 1).padStart(2, "0")}`;
-    const c = cobrado[ym] || { total: 0, efectivo: 0, n: 0 }, f = porMes[ym] || { n: 0, total: 0, base: 0, iva: 0, lista: [] };
+    const c = cobradoDe(ym), f = porMes[ym] || { n: 0, total: 0, base: 0, iva: 0, lista: [] };
     return { ym, nombre, total: c.total, efectivo: c.efectivo, nCobros: c.n, conFra: f.total, nFras: f.n, base: f.base, iva: f.iva, lista: f.lista, sinFra: c.total - f.total };
   });
   const tot = (k) => filas.reduce((a, f) => a + f[k], 0);
   const sel = filas.find((f) => f.ym === mesSel) || { ym: mesSel, nombre: "", total: 0, efectivo: 0, nCobros: 0, conFra: 0, nFras: 0, base: 0, iva: 0, lista: [], sinFra: 0 };
   const selFilas = (() => {
-    const c = cobrado[mesSel] || { total: 0, efectivo: 0, n: 0 }, f = porMes[mesSel] || { n: 0, total: 0, base: 0, iva: 0, lista: [] };
+    const c = cobradoDe(mesSel), f = porMes[mesSel] || { n: 0, total: 0, base: 0, iva: 0, lista: [] };
     return { total: c.total, efectivo: c.efectivo, nCobros: c.n, conFra: f.total, nFras: f.n, base: f.base, iva: f.iva, lista: f.lista, sinFra: c.total - f.total };
   })();
   const eur = (v) => eurC(v);
   const pct = (a, b) => b > 0 ? `${Math.round(a / b * 100)} %` : "–";
   const resumenTexto = (ym, d) => [
     `Facturación ${monthLabel(ym)}`,
-    `Total cobrado: ${eur(d.total)} (${d.nCobros} cobros; en efectivo ${eur(d.efectivo)})`,
+    `Total cobrado${sinEfectivo ? " (sin efectivo)" : ""}: ${eur(d.total)} (${d.nCobros} cobros${sinEfectivo ? "" : "; en efectivo " + eur(d.efectivo)})`,
     `Con factura: ${eur(d.conFra)} (${d.nFras} facturas; base ${eur(d.base)} + IVA ${eur(d.iva)})`,
     `Sin factura: ${eur(d.sinFra)}`,
     "",
@@ -2094,6 +2100,7 @@ function GestoriaTab({ payments, caja, irASync }) {
         h("button", { onClick: () => setAnio(String(Number(anio) - 1)), "aria-label": "Año anterior" }, "←"),
         h("b", { className: "axis-display" }, anio),
         h("button", { onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "Año siguiente" }, "→")),
+      h("span", { className: "ct-seg" }, [[false, "Todo"], [true, "Sin efectivo"]].map(([v, t]) => h("button", { key: String(v), type: "button", className: sinEfectivo === v ? "on" : "", onClick: () => setSinEfectivo(v) }, t))),
       h("button", { className: "axis-btn ghost", onClick: cargar, disabled: !listo, title: "Vuelve a leer las facturas ya guardadas" }, "Actualizar"),
       h("button", { className: "axis-btn ghost", onClick: csv, disabled: !facturas.length, title: "Descarga las facturas del año y el resumen por meses para la gestoría" }, "Descargar CSV del año"),
       h("span", { style: { marginLeft: "auto", fontSize: 13, color: C_MUTED } }, "Las facturas de «Ingresos» de Drive se leen al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización"))),
@@ -2120,14 +2127,14 @@ function GestoriaTab({ payments, caja, irASync }) {
       h("div", { style: { display: "flex", gap: 16, fontSize: 12.5, color: C_MUTED, marginTop: 10, flexWrap: "wrap" } },
         h("span", null, h("i", { style: { display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#2E7D4F", marginRight: 6 } }), "Con factura"),
         h("span", null, h("i", { style: { display: "inline-block", width: 10, height: 10, borderRadius: 3, background: "#E0A458", marginRight: 6 } }), "Sin factura")),
-      h("p", { className: "ct-note" }, "Total cobrado = lo que ha entrado en el mes (AimHarder, Caja y pagos externos), con IVA e incluido el efectivo; los pendientes no cuentan. Con factura = facturas emitidas guardadas en Drive › facturas › mes › Ingresos, por la fecha de la factura. Sin factura = total cobrado − con factura. Si una factura es de un servicio cobrado fuera del panel, «Sin factura» puede salir negativo: en ese caso revisa ese mes.")),
+      h("p", { className: "ct-note" }, "Total cobrado = lo que ha entrado en el mes (AimHarder, Caja y pagos externos), con IVA " + (sinEfectivo ? "y SIN los cobros en efectivo (filtro «Sin efectivo»)" : "e incluido el efectivo") + "; los pendientes no cuentan. Con factura = facturas emitidas guardadas en Drive › facturas › mes › Ingresos, por la fecha de la factura. Sin factura = total cobrado − con factura. Si una factura es de un servicio cobrado fuera del panel, «Sin factura» puede salir negativo: en ese caso revisa ese mes.")),
     h("section", { className: "ct-card" },
       h("div", { className: "ct-h" },
         h("h2", { className: "axis-display" }, `Detalle · ${monthLabel(mesSel)}`),
         h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) }),
         h("button", { className: "axis-btn ghost", style: { marginLeft: "auto" }, onClick: () => copiar("mes", resumenTexto(mesSel, selFilas)) }, copiado === "mes" ? "✓ Copiado" : "Copiar resumen para la gestoría")),
       h("div", { className: "ct-kpis", style: { marginBottom: 16 } },
-        kpi("Total cobrado", eur(selFilas.total), `${selFilas.nCobros} cobros · efectivo ${eur(selFilas.efectivo)}`, "#12211B"),
+        kpi("Total cobrado", eur(selFilas.total), sinEfectivo ? `${selFilas.nCobros} cobros · sin efectivo` : `${selFilas.nCobros} cobros · efectivo ${eur(selFilas.efectivo)}`, "#12211B"),
         kpi("Con factura", eur(selFilas.conFra), `${selFilas.nFras} facturas · base ${eur(selFilas.base)} + IVA ${eur(selFilas.iva)}`, C_GOOD),
         kpi("Sin factura", eur(selFilas.sinFra), `${pct(selFilas.sinFra, selFilas.total)} del total`, selFilas.sinFra < -0.005 ? C_BAD : "#D98E2B")),
       selFilas.lista.length === 0 ? h("div", { className: "ct-empty" }, listo ? "Sin facturas emitidas este mes." : "Entra en la Caja para ver las facturas.") : h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 640 } },
