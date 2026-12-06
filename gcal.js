@@ -235,12 +235,39 @@
   function coachOf(id, coaches) { return coaches.find(function (c) { return c.id === id; }); }
   function roomOf(id, rooms) { return rooms.find(function (r) { return r.id === id; }); }
 
+  /* Color de Google Calendar por coach: se elige el color de la paleta de Google más parecido al
+     color de su ficha, sin repetir entre coaches mientras queden libres. */
+  var PALETA = { "1": "#a4bdfc", "2": "#7ae7bf", "3": "#dbadff", "4": "#ff887c", "5": "#fbd75b", "6": "#ffb878", "7": "#46d6db", "8": "#e1e1e1", "9": "#5484ed", "10": "#51b749", "11": "#dc2127" };
+  function rgb(h) { h = String(h || "#888888").replace("#", ""); return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0]; }
+  function dist(a, b) { var x = rgb(a), y = rgb(b); return Math.pow(x[0] - y[0], 2) + Math.pow(x[1] - y[1], 2) + Math.pow(x[2] - y[2], 2); }
+  function coloresPorCoach(coaches) {
+    var ids = Object.keys(PALETA), lista = coaches.slice(0, 9), mejor = null, mejorD = Infinity;
+    /* Reparto de menor distancia total (cada coach con un color distinto de la paleta). */
+    (function buscar(k, usados, acum, elegido) {
+      if (acum >= mejorD) return;
+      if (k === lista.length) { mejorD = acum; mejor = elegido.slice(); return; }
+      ids.forEach(function (id) {
+        if (usados[id]) return;
+        usados[id] = true; elegido[k] = id;
+        buscar(k + 1, usados, acum + dist(lista[k].color, PALETA[id]), elegido);
+        usados[id] = false;
+      });
+    })(0, {}, 0, []);
+    var res = {};
+    coaches.forEach(function (c, k) {
+      if (mejor && k < lista.length) res[c.id] = mejor[k];
+      else { var b = ids.slice().sort(function (a, z) { return dist(c.color, PALETA[a]) - dist(c.color, PALETA[z]); })[0]; res[c.id] = b; }
+    });
+    return res;
+  }
   function buildEvent(s, coaches, rooms) {
     var coach = coachOf(s.coachId, coaches);
     var room = roomOf(s.roomId, rooms);
     var attendees = [];
     if (invitar() && coach && coach.email) attendees.push({ email: coach.email });
+    var color = coloresPorCoach(coaches)[s.coachId];
     return {
+      colorId: color,
       summary: "Axis · " + s.title + " — " + ((coach && coach.name) || s.coachRaw || "?") + " (" + ((room && room.name) || "?") + ")",
       description: "Sala: " + ((room && room.name) || "?") + (s.client ? " · Cliente: " + s.client : ""),
       start: { dateTime: s.date + "T" + s.start + ":00", timeZone: "Europe/Madrid" },
@@ -315,7 +342,7 @@
         }
       }
       if (existing) {
-        map[String(s.id)] = { eventId: existing.id, date: s.date, cal: cal };
+        map[String(s.id)] = { eventId: existing.id, date: s.date, cal: cal, col: null };
         writeMap(map);
         s.gcalSent = true;
         linked++;
@@ -332,7 +359,7 @@
         if (res.ok) {
           var ev = await res.json();
           ok++;
-          map[String(s.id)] = { eventId: ev.id || null, date: s.date, cal: cal };
+          map[String(s.id)] = { eventId: ev.id || null, date: s.date, cal: cal, col: body.colorId || null };
           writeMap(map);
           s.gcalSent = true;
           /* añadirlo a la caché del día para no duplicar dentro del mismo ciclo */
@@ -461,6 +488,26 @@
     return { removed: removed };
   }
 
+  /* Pone (o corrige) el color de los eventos futuros ya creados, una vez por evento y color. */
+  async function repintar() {
+    var map = readMap(), coaches = readJSON("axis-coaches", []), sessions = readJSON("axis-sessions", []);
+    var porId = {}; sessions.forEach(function (s) { if (s) porId[String(s.id)] = s; });
+    var colores = coloresPorCoach(coaches), hoy = todayISO(), n = 0, cambios = false;
+    var ids = Object.keys(map);
+    for (var i = 0; i < ids.length && n < 120; i++) {
+      var info = map[ids[i]], s = porId[ids[i]];
+      if (!info || !info.eventId || !s || info.date < hoy) continue;
+      var deseado = colores[s.coachId];
+      if (!deseado || info.col === deseado) continue;
+      var res = await api("/" + encodeURIComponent(info.eventId) + "?sendUpdates=none", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ colorId: deseado }) }, info.cal || CUENTA);
+      if (res.ok) { info.col = deseado; cambios = true; n++; }
+      else if (res.status === 404 || res.status === 410) { info.col = deseado; cambios = true; }
+      else if (res.status === 403) break;
+    }
+    if (cambios) writeMap(map);
+    return n;
+  }
+
   /* ---------- ciclo completo ---------- */
   async function runCycle() {
     if (busy) return "ya se estaba actualizando";
@@ -483,7 +530,10 @@
       var movidas = 0;
       var sent = await sendPending();
       var del = await removeDeleted();
+      var pintadas = 0;
+      try { pintadas = await repintar(); } catch (e) {}
       var parts = [];
+      if (pintadas) parts.push(pintadas + " eventos con su color de coach");
       if (movidas) parts.push(movidas + " sesiones de otros coaches quitadas de tu calendario principal");
       if (sent.ok) parts.push("enviadas " + sent.ok);
       if (sent.linked) parts.push(sent.linked + " ya estaban en el Calendar (vinculadas, sin reenviar)");
