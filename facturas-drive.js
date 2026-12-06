@@ -301,7 +301,7 @@
 
   // ---------- Google Drive (solo lectura) ----------
   let token = null, caduca = 0;
-  const CLAVE_PERMISO = "axis-drive-permiso2";
+  const CLAVE_PERMISO = "axis-drive-permiso3";
   function hayPermiso() { try { return localStorage.getItem(CLAVE_PERMISO) === "1"; } catch (e) { return false; } }
   function pedirToken(interactivo) {
     return new Promise((ok, mal) => {
@@ -310,7 +310,7 @@
       if (!g) return mal(new Error("Google aún no ha cargado: inténtalo de nuevo en unos segundos."));
       const tc = g.initTokenClient({
         client_id: CLIENT_ID,
-        scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly",
+        scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/drive.readonly",
         callback: (r) => {
           if (r.error) return mal(new Error(r.error === "access_denied" ? "Google no ha dado el permiso de Drive (cancelado o cuenta sin acceso). Si es la primera vez que lo usa esta persona, hay que añadir su cuenta de Google como usuario de prueba en el proyecto de Google de Axis." : "Google: " + r.error));
           token = r.access_token; caduca = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;

@@ -14,8 +14,12 @@
 */
 (function () {
   var CLIENT_ID = "359527306675-a5vpmnrbq28mv34vjehfi02nmf7o9ve0.apps.googleusercontent.com";
-  var SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly"; // un solo permiso para Calendar y Drive (lo pide «Sincronizar ahora»)
-  var PERM_KEY = "axis-gcal-permiso2";
+  var SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/drive.readonly"; // un solo permiso para Calendar y Drive (lo pide «Sincronizar ahora»)
+  var PERM_KEY = "axis-gcal-permiso3";
+  var CAL_KEY = "axis-gcal-calid";           // calendario «Axis · Sesiones» (donde van las sesiones de los demás coaches)
+  var MIGRA_KEY = "axis-gcal-migrado-v3";
+  var CAL_NOMBRE = "Axis · Sesiones";
+  var DUENO = "daniel";                       // las sesiones de este coach van al calendario principal de la cuenta conectada
   var INVITAR_KEY = "axis-gcal-invitar"; // "0" = modo prueba (no se avisa a nadie); por defecto se invita a los coaches con email
   var waiters = [];
   var API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
@@ -244,31 +248,53 @@
     };
   }
 
-  function api(path, opts) {
+  function api(path, opts, cal) {
     opts = opts || {};
     opts.headers = Object.assign({ Authorization: "Bearer " + accessToken }, opts.headers || {});
-    return fetch(API + path, opts);
+    return fetch(calApi(cal) + path, opts);
+  }
+  function calApi(cal) { return "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal || "primary") + "/events"; }
+  function calId() { try { return window.localStorage.getItem(CAL_KEY) || ""; } catch (e) { return ""; } }
+  /* Calendario secundario «Axis · Sesiones»: se crea una vez y su id se comparte entre ordenadores. */
+  async function asegurarCalendario() {
+    var id = calId();
+    if (id) return id;
+    var res = await fetch("https://www.googleapis.com/calendar/v3/calendars", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ summary: CAL_NOMBRE, timeZone: "Europe/Madrid", description: "Todas las sesiones de Axis. Cada coach recibe solo las suyas como invitación." })
+    });
+    if (!res.ok) throw new Error("No se pudo crear el calendario «" + CAL_NOMBRE + "» (" + res.status + ")");
+    var j = await res.json();
+    try { nativeSetItem(CAL_KEY, j.id); } catch (e) {}
+    return j.id;
+  }
+  /* A qué calendario va una sesión: la del dueño al principal; las demás al calendario «Axis · Sesiones». */
+  async function calendarioDe(coach) {
+    if (coach && coach.id === DUENO) return "primary";
+    return await asegurarCalendario();
   }
 
   /* ---------- envío de sesiones nuevas ---------- */
   var dayEventsCache = {};
-  async function listAxisEvents(dateISO) {
-    if (dayEventsCache[dateISO]) return dayEventsCache[dateISO];
+  async function listAxisEvents(dateISO, cal) {
+    var ck = (cal || "primary") + "|" + dateISO;
+    if (dayEventsCache[ck]) return dayEventsCache[ck];
     try {
       var d = new Date(dateISO + "T00:00:00");
       var prev = new Date(d.getTime() - 86400000).toISOString();
       var next = new Date(d.getTime() + 2 * 86400000).toISOString();
-      var res = await api("?timeMin=" + encodeURIComponent(prev) + "&timeMax=" + encodeURIComponent(next) + "&singleEvents=true&maxResults=250&q=" + encodeURIComponent("Axis"), {});
+      var res = await api("?timeMin=" + encodeURIComponent(prev) + "&timeMax=" + encodeURIComponent(next) + "&singleEvents=true&maxResults=250&q=" + encodeURIComponent("Axis"), {}, cal);
       if (res.ok) {
         var data = await res.json();
-        dayEventsCache[dateISO] = (data.items || []).filter(function (ev) {
+        dayEventsCache[ck] = (data.items || []).filter(function (ev) {
           return (ev.summary || "").indexOf("Axis ·") === 0 && ev.start && ev.start.dateTime;
         });
-        return dayEventsCache[dateISO];
+        return dayEventsCache[ck];
       }
     } catch (e) {}
-    dayEventsCache[dateISO] = [];
-    return dayEventsCache[dateISO];
+    dayEventsCache[ck] = [];
+    return dayEventsCache[ck];
   }
 
   async function sendPending() {
@@ -283,7 +309,7 @@
     dayEventsCache = {};
     var coaches = readJSON("axis-coaches", []);
     var rooms = readJSON("axis-rooms", []);
-    var ok = 0, linked = 0, fail = 0, noEmail = 0;
+    var ok = 0, linked = 0, fail = 0, noEmail = 0, errCal = "";
 
     for (var i = 0; i < toSend.length; i++) {
       var s = toSend[i];
@@ -293,7 +319,9 @@
       /* Antiduplicados: si ya hay un evento idéntico en el Calendar
          (mismo título y misma hora de inicio), se reutiliza y NO se crea otro. */
       var existing = null;
-      var dayEvents = await listAxisEvents(s.date);
+      var cal;
+      try { cal = await calendarioDe(coach); } catch (e) { fail++; errCal = String(e.message || e); break; }
+      var dayEvents = await listAxisEvents(s.date, cal);
       for (var j = 0; j < dayEvents.length; j++) {
         if (dayEvents[j].summary === body.summary &&
             dayEvents[j].start.dateTime.indexOf(s.date + "T" + s.start) === 0) {
@@ -302,7 +330,7 @@
         }
       }
       if (existing) {
-        map[String(s.id)] = { eventId: existing.id, date: s.date };
+        map[String(s.id)] = { eventId: existing.id, date: s.date, cal: cal };
         writeMap(map);
         s.gcalSent = true;
         linked++;
@@ -315,15 +343,15 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body)
-        });
+        }, cal);
         if (res.ok) {
           var ev = await res.json();
           ok++;
-          map[String(s.id)] = { eventId: ev.id || null, date: s.date };
+          map[String(s.id)] = { eventId: ev.id || null, date: s.date, cal: cal };
           writeMap(map);
           s.gcalSent = true;
           /* añadirlo a la caché del día para no duplicar dentro del mismo ciclo */
-          dayEventsCache[s.date] = (dayEventsCache[s.date] || []).concat([{ id: ev.id, summary: body.summary, start: { dateTime: s.date + "T" + s.start + ":00" } }]);
+          dayEventsCache[cal + "|" + s.date] = (dayEventsCache[cal + "|" + s.date] || []).concat([{ id: ev.id, summary: body.summary, start: { dateTime: s.date + "T" + s.start + ":00" } }]);
         } else if (res.status === 401) {
           fail++;
           accessToken = null;
@@ -333,23 +361,23 @@
     }
 
     writeJSON("axis-sessions", sessions);
-    return { ok: ok, linked: linked, fail: fail, noEmail: noEmail };
+    return { ok: ok, linked: linked, fail: fail, noEmail: noEmail, err: errCal };
   }
 
   /* ---------- borrado de sesiones eliminadas en AimHarder ---------- */
-  async function deleteEventById(eventId) {
-    var res = await api("/" + encodeURIComponent(eventId) + "?sendUpdates=" + avisos(), { method: "DELETE" });
+  async function deleteEventById(eventId, cal, sinAvisos) {
+    var res = await api("/" + encodeURIComponent(eventId) + "?sendUpdates=" + (sinAvisos ? "none" : avisos()), { method: "DELETE" }, cal);
     return res.ok || res.status === 404 || res.status === 410;
   }
 
-  async function findEventIdByDate(dateISO, sessionStart) {
+  async function findEventIdByDate(dateISO, sessionStart, cal) {
     /* Para registros antiguos sin eventId: busca el evento "Axis ·" de ese
        día cuya hora de inicio coincida. Ventana ±1 día para cubrir husos. */
     try {
       var d = new Date(dateISO + "T00:00:00");
       var prev = new Date(d.getTime() - 86400000).toISOString();
       var next = new Date(d.getTime() + 2 * 86400000).toISOString();
-      var res = await api("?timeMin=" + encodeURIComponent(prev) + "&timeMax=" + encodeURIComponent(next) + "&singleEvents=true&maxResults=250&q=" + encodeURIComponent("Axis"), {});
+      var res = await api("?timeMin=" + encodeURIComponent(prev) + "&timeMax=" + encodeURIComponent(next) + "&singleEvents=true&maxResults=250&q=" + encodeURIComponent("Axis"), {}, cal);
       if (!res.ok) return null;
       var data = await res.json();
       var items = data.items || [];
@@ -421,10 +449,10 @@
       var eventId = info.eventId;
       if (!eventId) {
         var sess = byId[sid];
-        eventId = await findEventIdByDate(info.date, (sess && sess.start) || "");
+        eventId = await findEventIdByDate(info.date, (sess && sess.start) || "", info.cal || "primary");
       }
       var deleted = true;
-      if (eventId) deleted = await deleteEventById(eventId);
+      if (eventId) deleted = await deleteEventById(eventId, info.cal || "primary");
       if (deleted) {
         delete map[sid];
         writeMap(map);
@@ -442,6 +470,34 @@
       if (remaining.length !== sessions.length) writeJSON("axis-sessions", remaining);
     }
     return { removed: removed };
+  }
+
+  /* Una sola vez: las sesiones de otros coaches que se crearon en el calendario principal se
+     borran de ahí (sin avisar a nadie) y se vuelven a crear en «Axis · Sesiones». */
+  async function migrarAjenas() {
+    try { if (window.localStorage.getItem(MIGRA_KEY) === "1") return 0; } catch (e) {}
+    var map = readMap();
+    var sessions = readJSON("axis-sessions", []);
+    var coaches = readJSON("axis-coaches", []);
+    var byId = {};
+    sessions.forEach(function (s) { if (s) byId[String(s.id)] = s; });
+    var movidas = 0;
+    var ids = Object.keys(map);
+    for (var i = 0; i < ids.length; i++) {
+      var info = map[ids[i]];
+      if (!info || (info.cal && info.cal !== "primary")) continue;
+      var s = byId[ids[i]];
+      if (!s) continue;
+      var c = coachOf(s.coachId, coaches);
+      if (c && c.id === DUENO) continue;
+      var eventId = info.eventId || await findEventIdByDate(info.date, s.start || "", "primary");
+      var ok = true;
+      if (eventId) ok = await deleteEventById(eventId, "primary", true);
+      if (ok) { delete map[ids[i]]; movidas++; }
+    }
+    writeMap(map);
+    try { nativeSetItem(MIGRA_KEY, "1"); } catch (e) {}
+    return movidas;
   }
 
   /* ---------- ciclo completo ---------- */
@@ -463,13 +519,15 @@
 
     busy = true;
     try {
+      var movidas = await migrarAjenas();
       var sent = await sendPending();
       var del = await removeDeleted();
       var parts = [];
+      if (movidas) parts.push(movidas + " sesiones de otros coaches movidas a «" + CAL_NOMBRE + "»");
       if (sent.ok) parts.push("enviadas " + sent.ok);
       if (sent.linked) parts.push(sent.linked + " ya estaban en el Calendar (vinculadas, sin reenviar)");
       if (del.removed) parts.push("borradas del Calendar " + del.removed);
-      if (sent.fail) parts.push(sent.fail + " con error");
+      if (sent.fail) parts.push(sent.fail + " con error" + (sent.err ? " (" + sent.err + ")" : ""));
       if (sent.noEmail) parts.push(sent.noEmail + " sin email de coach");
       if (!invitar()) parts.push("modo prueba: no se envía ninguna invitación a los coaches");
       if (!accessToken) setStatus('El acceso caducó. Pulsa "Sincronizar ahora" para reactivar el calendario.', true);
@@ -550,6 +608,7 @@
       return true;
     },
     limpiarDuplicados: cleanupDuplicates,
+    calendarioId: calId,
     invitando: invitar
   };
 })();

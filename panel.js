@@ -2666,6 +2666,8 @@ function AxisPanel() {
       const v = !r.error && r.data ? r.data.valor !== false : true;
       setInvitarCalLocal(v);
       guardaInvitar(v);
+      const c = await sb.from("axis_ajustes").select("valor").eq("clave", "calendario_id").maybeSingle();
+      if (!c.error && c.data && typeof c.data.valor === "string" && c.data.valor) { try { window.localStorage.setItem("axis-gcal-calid", c.data.valor); } catch (e) { /* sin guardar */ } }
     })();
   }, [caja.estado]);
   const setInvitarCal = async (v) => {
@@ -2889,6 +2891,9 @@ function AxisPanel() {
     if (GC && (clic === true || GC.hayPermiso())) {
       const ok = await GC.conectar(false);
       anade(ok ? "Calendario: " + await GC.ejecutar() : "⚠️ Calendario: sin conexión con Google");
+      // El calendario «Axis · Sesiones» se crea una vez: se guarda su id para los demás ordenadores.
+      const calId = GC.calendarioId && GC.calendarioId();
+      if (calId && window.__cajaSb && caja.puedeEditar) window.__cajaSb.from("axis_ajustes").upsert({ clave: "calendario_id", valor: calId, updated_at: (/* @__PURE__ */ new Date()).toISOString() }).then(() => {}, () => {});
     }
   }
   async function sincronizarAimHarder() {
