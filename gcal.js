@@ -350,6 +350,7 @@
       }
 
       if (!coach || !coach.email) noEmail++;
+      if (invitar() && coach && coach.email) await new Promise(function (r) { setTimeout(r, 300); });
       try {
         var res = await api("?sendUpdates=" + avisos(), {
           method: "POST",
@@ -368,9 +369,15 @@
           fail++;
           accessToken = null;
           break;
-        } else if (res.status === 403 || res.status === 404) {
+        } else if (res.status === 403 || res.status === 404 || res.status === 429) {
+          var motivo = "";
+          try { var je = await res.json(); motivo = (je.error && je.error.errors && je.error.errors[0] && je.error.errors[0].reason) || ""; } catch (e2) {}
           fail++;
-          errCal = "esta cuenta de Google no puede editar el calendario " + CUENTA + ": hay que compartirlo con ella (permiso «Hacer cambios en eventos»)";
+          if (res.status === 429 || /rateLimit|quotaExceeded|limitExceeded/i.test(motivo)) {
+            errCal = "Google limita cuántas invitaciones se pueden enviar seguidas: las que faltan se crearán en la próxima sincronización";
+          } else {
+            errCal = "esta cuenta de Google no puede editar el calendario " + CUENTA + ": hay que compartirlo con ella (permiso «Hacer cambios en eventos»)";
+          }
           break;
         } else fail++;
       } catch (e) { fail++; }
