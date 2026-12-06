@@ -310,7 +310,6 @@
       if (!g) return mal(new Error("Google aún no ha cargado: inténtalo de nuevo en unos segundos."));
       const tc = g.initTokenClient({
         client_id: CLIENT_ID,
-        hint: "theaxistraining@gmail.com", // cuenta principal de Axis
         scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly",
         callback: (r) => {
           if (r.error) return mal(new Error(r.error === "access_denied" ? "Google no ha dado el permiso de Drive (cancelado o cuenta sin acceso). Si es la primera vez que lo usa esta persona, hay que añadir su cuenta de Google como usuario de prueba en el proyecto de Google de Axis." : "Google: " + r.error));

@@ -16,8 +16,8 @@
   var CLIENT_ID = "359527306675-a5vpmnrbq28mv34vjehfi02nmf7o9ve0.apps.googleusercontent.com";
   var SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly"; // un solo permiso para Calendar y Drive (lo pide «Sincronizar ahora»)
   var PERM_KEY = "axis-gcal-permiso4";
-  var CUENTA = "theaxistraining@gmail.com";   // cuenta de Google que crea los eventos e invita a cada coach
-  var CUENTA_KEY = "axis-gcal-cuenta";
+  var CUENTA = "theaxistraining@gmail.com";   // calendario de Axis: ahí se crean todos los eventos e invita a cada coach (organizador)
+  var CUENTA_KEY = "axis-gcal-cuenta-v2";     // cada persona entra con su propio Google, con permiso de edición en ese calendario
   var CAL_KEY = "axis-gcal-calid";           // calendario «Axis · Sesiones» (donde van las sesiones de los demás coaches)
   var MIGRA_KEY = "axis-gcal-migrado-v3";
   var CAL_NOMBRE = "Axis · Sesiones";
@@ -177,7 +177,6 @@
     if (tokenClient || !window.google || !window.google.accounts || !window.google.accounts.oauth2) return;
     tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
-      hint: CUENTA,
       scope: SCOPES,
       callback: function (resp) {
         connecting = false;
@@ -259,7 +258,7 @@
   function calId() { try { return window.localStorage.getItem(CAL_KEY) || ""; } catch (e) { return ""; } }
   /* A qué calendario va una sesión: solo las del dueño (Daniel) se crean, en el calendario principal de la cuenta conectada. */
   async function calendarioDe(coach) {
-    return "primary"; // calendario de la cuenta conectada (theaxistraining@gmail.com); cada coach recibe su invitación
+    return CUENTA; // calendario compartido de Axis; cada coach recibe su invitación
   }
 
   /* ---------- envío de sesiones nuevas ---------- */
@@ -341,6 +340,10 @@
         } else if (res.status === 401) {
           fail++;
           accessToken = null;
+          break;
+        } else if (res.status === 403 || res.status === 404) {
+          fail++;
+          errCal = "esta cuenta de Google no puede editar el calendario " + CUENTA + ": hay que compartirlo con ella (permiso «Hacer cambios en eventos»)";
           break;
         } else fail++;
       } catch (e) { fail++; }
