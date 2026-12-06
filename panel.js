@@ -2885,7 +2885,7 @@ function AxisPanel() {
     const conexion = clic === true && FD && FD.conectar ? FD.conectar(true).then(() => null, (e) => String(e.message || e)) : Promise.resolve(null);
     // Primero el permiso de Google (la ventana debe completarse), después AimHarder.
     if (clic === true && FD && FD.conectar) setAutoSyncState({ status: "sync", msg: "Esperando el permiso de Google: elige tu cuenta y pulsa «Continuar» / «Permitir» en la ventana que se ha abierto…" });
-    const fallo = await conexion;
+    const fallo = await Promise.race([conexion, new Promise((r) => setTimeout(() => r("la ventana de Google no se ha completado en 3 minutos"), 18e4))]);
     await sincronizarAimHarder();
     if (fallo) return anade("⚠️ Google: " + fallo);
     if (FD && FD.hayPermiso()) anade("Drive: " + await sincronizarFacturasDrive({ caja, interactivo: false }));
