@@ -2158,6 +2158,7 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
   const [conIva, setConIva] = useState(true);
   const [sinEfectivo, setSinEfectivo] = useState(false);
   const [mesSel, setMesSel] = useState(hoy.slice(0, 7));
+  const [hov, setHov] = useState(null);
   const vacio = () => ({ fecha: todayISO(), concepto: "", proveedor: "", categoria: CATEGORIAS_CONTA[0], total: "", iva: "21", forma_pago: "banco", factura: "", archivo_url: "", notas: "" });
   const [form, setForm] = useState(vacio);
   const [editId, setEditId] = useState(null);
@@ -2257,36 +2258,55 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
   const seg = (opciones, valor, setValor) => h("span", { className: "ct-seg" }, opciones.map(([v, t]) => h("button", { key: String(v), type: "button", className: valor === v ? "on" : "", onClick: () => setValor(v) }, t)));
   const color = (n) => n < 0 ? C_BAD : C_GOOD;
   const etiquetaImp = conIva ? "con IVA" : "sin IVA (base)";
-  // Gráfico: barras de ingresos y gastos por mes y línea del resultado (puede ser negativo).
+  // Gráfico: barras de ingresos y gastos por mes. El resultado de cada mes va como cifra bajo el mes.
   const grafico = (() => {
-    const W = 760, H = 230, izq = 56, der = 10, arriba = 12, abajo = 26;
-    const maxV = Math.max(1, ...filas.map((f) => Math.max(f.ingresos, f.gastos, f.resultado)));
-    const minV = Math.min(0, ...filas.map((f) => f.resultado));
-    const y = (v) => arriba + (maxV - v) / (maxV - minV) * (H - arriba - abajo);
-    const paso = (W - izq - der) / 12, bw = Math.min(18, paso * 0.32);
-    const marcas = [0, 0.25, 0.5, 0.75, 1].map((k) => minV + (maxV - minV) * k);
-    const kfmt = (v) => Math.abs(v) >= 1e3 ? `${Math.round(v / 100) / 10} k` : String(Math.round(v));
-    const conDatos = filas.filter((f) => f.ingresos || f.gastos);
-    const puntos = conDatos.map((f) => `${izq + paso * filas.indexOf(f) + paso / 2},${y(f.resultado)}`).join(" ");
-    return h("div", { style: { margin: "4px 0 14px" } },
-      h("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": `Ingresos, gastos y resultado por mes de ${anio}`, style: { display: "block", maxHeight: 260 } },
-        marcas.map((v, i) => h("g", { key: i }, h("line", { x1: izq, x2: W - der, y1: y(v), y2: y(v), stroke: v === 0 ? "#9AA8A1" : "#EDF1EF" }), h("text", { x: izq - 6, y: y(v) + 4, textAnchor: "end", fontSize: 10, fill: C_MUTED }, kfmt(v)))),
-        h("line", { x1: izq, x2: W - der, y1: y(0), y2: y(0), stroke: "#9AA8A1" }),
+    const W = 780, H = 300, izq = 44, der = 8, arriba = 14, abajo = 58;
+    const alto = H - arriba - abajo;
+    const maxDatos = Math.max(1, ...filas.map((f) => Math.max(f.ingresos, f.gastos)));
+    // Escala con números redondos (0, 5 k, 10 k…)
+    const paso0 = maxDatos / 4, mag = Math.pow(10, Math.floor(Math.log10(paso0)));
+    const pasoNice = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= paso0) || mag * 10;
+    const maxV = pasoNice * Math.ceil(maxDatos / pasoNice);
+    const marcas = Array.from({ length: Math.round(maxV / pasoNice) + 1 }, (_, k) => k * pasoNice);
+    const y = (v) => arriba + (1 - v / maxV) * alto;
+    const paso = (W - izq - der) / 12, bw = Math.min(20, paso * 0.3);
+    const kfmt = (v) => v >= 1e3 ? `${(v / 1e3).toFixed(v % 1e3 ? 1 : 0).replace(".", ",")} k` : String(Math.round(v));
+    const kres = (v) => `${v < 0 ? "−" : "+"}${kfmt(Math.abs(v))}`;
+    // Barra con las esquinas de arriba redondeadas
+    const barra = (x, v, fill) => {
+      const hh = y(0) - y(v);
+      if (hh <= 0.5) return null;
+      const r = Math.min(6, bw / 2, hh);
+      return h("path", { d: `M${x},${y(0)} V${y(v) + r} Q${x},${y(v)} ${x + r},${y(v)} H${x + bw - r} Q${x + bw},${y(v)} ${x + bw},${y(v) + r} V${y(0)} Z`, fill });
+    };
+    const hf = hov != null ? filas[hov] : null;
+    return h("div", { style: { margin: "6px 0 14px", position: "relative" } },
+      h("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": `Ingresos y gastos por mes de ${anio}`, style: { display: "block", maxHeight: 340 }, onMouseLeave: () => setHov(null) },
+        h("defs", null,
+          h("linearGradient", { id: "cg-ing", x1: 0, y1: 0, x2: 0, y2: 1 }, h("stop", { offset: "0%", stopColor: "#3FA36B" }), h("stop", { offset: "100%", stopColor: "#2E7D4F" })),
+          h("linearGradient", { id: "cg-gas", x1: 0, y1: 0, x2: 0, y2: 1 }, h("stop", { offset: "0%", stopColor: "#D45A5A" }), h("stop", { offset: "100%", stopColor: "#B23A3A" }))),
+        marcas.map((v) => h("g", { key: v },
+          h("line", { x1: izq, x2: W - der, y1: y(v), y2: y(v), stroke: v === 0 ? "#B9C6BF" : "#E6ECE9", strokeDasharray: v === 0 ? void 0 : "3 5" }),
+          h("text", { x: izq - 8, y: y(v) + 4, textAnchor: "end", fontSize: 11, fill: C_MUTED }, kfmt(v)))),
         filas.map((f, i) => {
           const cx = izq + paso * i + paso / 2;
-          return h("g", { key: f.ym, style: { cursor: "pointer" }, onClick: () => setMesSel(f.ym) },
-            h("title", null, `${f.nombre}: ingresos ${eurC(f.ingresos)} · gastos ${eurC(f.gastos)} · resultado ${eurC(f.resultado)}`),
-            h("rect", { x: cx - paso / 2, y: arriba, width: paso, height: H - arriba - abajo, fill: f.ym === mesSel ? "#F4F7F5" : "transparent" }),
-            f.ingresos > 0 && h("rect", { x: cx - bw - 1, y: y(f.ingresos), width: bw, height: y(0) - y(f.ingresos), rx: 2, fill: "#2E7D4F" }),
-            f.gastos > 0 && h("rect", { x: cx + 1, y: y(f.gastos), width: bw, height: y(0) - y(f.gastos), rx: 2, fill: "#B23A3A" }),
-            h("text", { x: cx, y: H - 8, textAnchor: "middle", fontSize: 11, fill: C_MUTED }, f.nombre));
-        }),
-        conDatos.length > 1 && h("polyline", { points: puntos, fill: "none", stroke: "#12211B", strokeWidth: 2 }),
-        conDatos.map((f) => h("circle", { key: f.ym, cx: izq + paso * filas.indexOf(f) + paso / 2, cy: y(f.resultado), r: 3.5, fill: f.resultado < 0 ? C_BAD : "#12211B" }))),
-      h("div", { style: { display: "flex", gap: 16, fontSize: 12, color: C_MUTED, flexWrap: "wrap" } },
-        h("span", null, h("span", { style: { display: "inline-block", width: 10, height: 10, background: "#2E7D4F", borderRadius: 2, marginRight: 5 } }), "Ingresos"),
-        h("span", null, h("span", { style: { display: "inline-block", width: 10, height: 10, background: "#B23A3A", borderRadius: 2, marginRight: 5 } }), "Gastos"),
-        h("span", null, h("span", { style: { display: "inline-block", width: 14, height: 2, background: "#12211B", marginRight: 5, verticalAlign: "middle" } }), "Resultado del mes")));
+          const activo = f.ym === mesSel, hay = f.ingresos || f.gastos;
+          return h("g", { key: f.ym, style: { cursor: "pointer" }, onClick: () => setMesSel(f.ym), onMouseEnter: () => setHov(i) },
+            h("rect", { x: cx - paso / 2 + 2, y: arriba - 4, width: paso - 4, height: alto + abajo + 4 - 6, rx: 10, fill: activo ? "#E3F0EF" : hov === i ? "#F4F7F5" : "transparent" }),
+            barra(cx - bw - 2, f.ingresos, "url(#cg-ing)"),
+            barra(cx + 2, f.gastos, "url(#cg-gas)"),
+            h("text", { x: cx, y: y(0) + 20, textAnchor: "middle", fontSize: 12, fontWeight: activo ? 700 : 500, fill: activo ? "#2F6F6D" : C_MUTED }, f.nombre),
+            hay ? h("text", { x: cx, y: y(0) + 38, textAnchor: "middle", fontSize: 11.5, fontWeight: 700, fill: f.resultado < 0 ? C_BAD : C_GOOD }, kres(f.resultado)) : null);
+        })),
+      hf && (hf.ingresos || hf.gastos) && h("div", { style: { position: "absolute", top: 6, left: `${Math.min(78, Math.max(2, (izq + paso * hov + paso / 2) / W * 100 - 8))}%`, background: "#12211B", color: "#fff", borderRadius: 12, padding: "9px 13px", fontSize: 12.5, boxShadow: "0 8px 22px rgba(18,33,27,.28)", pointerEvents: "none", minWidth: 150, lineHeight: 1.55 } },
+        h("div", { style: { fontWeight: 700, marginBottom: 2 } }, `${hf.nombre} ${anio}`),
+        h("div", null, h("span", { style: { color: "#8FD3A8" } }, "● "), "Ingresos ", h("b", { style: { float: "right", marginLeft: 14 } }, eurC(hf.ingresos))),
+        h("div", null, h("span", { style: { color: "#F09A9A" } }, "● "), "Gastos ", h("b", { style: { float: "right", marginLeft: 14 } }, eurC(hf.gastos))),
+        h("div", { style: { borderTop: "1px solid rgba(255,255,255,.2)", marginTop: 4, paddingTop: 4 } }, "Resultado ", h("b", { style: { float: "right", marginLeft: 14, color: hf.resultado < 0 ? "#F09A9A" : "#8FD3A8" } }, eurC(hf.resultado)))),
+      h("div", { style: { display: "flex", gap: 10, fontSize: 12.5, color: C_MUTED, flexWrap: "wrap", marginTop: 4 } },
+        h("span", { className: "ct-chip" }, h("i", { style: { display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#2E7D4F", marginRight: 6 } }), "Ingresos"),
+        h("span", { className: "ct-chip" }, h("i", { style: { display: "inline-block", width: 9, height: 9, borderRadius: 3, background: "#B23A3A", marginRight: 6 } }), "Gastos"),
+        h("span", { className: "ct-chip" }, "Cifra bajo cada mes = resultado (ingresos − gastos)")));
   })();
 
   return h("div", { className: "ct-page" },
