@@ -2686,10 +2686,9 @@ function AxisPanel() {
       const r = await sb.from("axis_equipo").select("*").order("orden", { ascending: true });
       if (r.error) return setEquipoEstado({ st: "error", msg: "No se ha podido leer el equipo de Supabase: " + r.error.message });
       const remotos = (r.data || []).map(desdeFila);
-      const fusion = remotos.map((c) => { const l = coaches.find((x) => x.id === c.id); return !c.email && l && l.email ? { ...c, email: l.email } : c; });
       if (remotos.length) {
         // Lo de Supabase manda: es el equipo común a todos los ordenadores.
-        setCoaches(fusion);
+        setCoaches(remotos);
         equipoRef.current = { listo: true, ultimo: JSON.stringify(remotos.map(filaEquipo)), ids: remotos.map((c) => c.id) };
         setEquipoEstado({ st: "ok", msg: "Equipo sincronizado con Supabase." });
       } else if (caja.puedeEditar) {
@@ -3515,6 +3514,7 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado,
             h("select", { className: "eq-role", value: c.role, onChange: (e) => cambia(i, { role: e.target.value }), "aria-label": "Puesto" }, [...new Set([...ROLES_EQUIPO, c.role])].map((r) => h("option", { key: r, value: r }, r)))),
           h("button", { type: "button", className: "eq-x", title: `Quitar a ${c.name}`, "aria-label": `Quitar a ${c.name}`, onClick: () => quitar(i) }, "×")),
         h("input", { className: "axis-input", type: "email", placeholder: "email@dominio.com", value: c.email || "", disabled: esAdmin && !!accesos[claveEmail(c)], title: esAdmin && accesos[claveEmail(c)] ? "Quita primero el acceso a la Caja para cambiar el email" : void 0, onChange: (e) => cambia(i, { email: e.target.value }), "aria-label": `Email de ${c.name}` }),
+        esAdmin && accesos[claveEmail(c)] && h("div", { className: "eq-hint" }, "Para cambiar o borrar el email, quita primero el acceso a la Caja."),
         esAdmin && h("div", { className: "eq-acceso" }, (() => {
           const a = accesos[claveEmail(c)];
           const valido = emailValido(c.email);
