@@ -2655,6 +2655,26 @@ function AxisPanel() {
   // Equipo compartido en Supabase (axis_equipo): lo que se escribe en «Equipo y salas» se guarda ahí
   // y llega a todos los ordenadores; los emails son los que reciben las sesiones en el calendario.
   const [equipoEstado, setEquipoEstado] = useState({ st: "local", msg: "" });
+  // Invitaciones del calendario a los coaches: apagadas (modo prueba) hasta que se active aquí; el ajuste es común a todos los ordenadores.
+  const [invitarCal, setInvitarCalLocal] = useState(false);
+  const guardaInvitar = (v) => { try { window.localStorage.setItem("axis-gcal-invitar", v ? "1" : "0"); } catch (e) { /* sin guardar */ } };
+  useEffect(() => {
+    const sb = window.__cajaSb;
+    if (!sb || caja.estado !== "ok") return;
+    (async () => {
+      const r = await sb.from("axis_ajustes").select("valor").eq("clave", "calendario_invitar").maybeSingle();
+      const v = !r.error && r.data ? r.data.valor === true : false;
+      setInvitarCalLocal(v);
+      guardaInvitar(v);
+    })();
+  }, [caja.estado]);
+  const setInvitarCal = async (v) => {
+    const sb = window.__cajaSb;
+    const r = await sb.from("axis_ajustes").upsert({ clave: "calendario_invitar", valor: v, updated_at: (/* @__PURE__ */ new Date()).toISOString() });
+    if (r.error) return window.alert("No se ha podido guardar el ajuste: " + r.error.message);
+    setInvitarCalLocal(v);
+    guardaInvitar(v);
+  };
   const equipoRef = useRef({ listo: false, ultimo: "", ids: [] });
   const filaEquipo = (c, i) => ({ id: c.id, nombre: c.name, rol: c.role || "Entrenador personal", color: c.color || "#6B7280", email: (c.email || "").trim(), orden: i });
   const desdeFila = (r) => ({ id: r.id, name: r.nombre, role: r.rol, color: r.color, email: r.email || "" });
@@ -2858,14 +2878,18 @@ function AxisPanel() {
   // Sincronizar ahora: AimHarder + facturas de Drive (gastos e ingresos). Al pulsar a mano se pide
   // el permiso de Drive en el mismo clic (si no, el navegador bloquearía la ventana de Google).
   async function handleRealSync(clic) {
-    const FD = window.FacturasDrive;
+    const FD = window.FacturasDrive, GC = window.AxisGcal;
+    const anade = (t) => setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + t }));
+    // Un solo permiso de Google (Drive + Calendar), pedido en el mismo clic.
     const conexion = clic === true && FD && FD.conectar ? FD.conectar(true).then(() => null, (e) => String(e.message || e)) : Promise.resolve(null);
     await sincronizarAimHarder();
     const fallo = await conexion;
-    if (fallo) return setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + "⚠️ Drive: " + fallo }));
-    if (!FD || !FD.hayPermiso()) return;
-    const m = await sincronizarFacturasDrive({ caja, interactivo: false });
-    setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + "Drive: " + m }));
+    if (fallo) return anade("⚠️ Google: " + fallo);
+    if (FD && FD.hayPermiso()) anade("Drive: " + await sincronizarFacturasDrive({ caja, interactivo: false }));
+    if (GC && (clic === true || GC.hayPermiso())) {
+      const ok = await GC.conectar(false);
+      anade(ok ? "Calendario: " + await GC.ejecutar() : "⚠️ Calendario: sin conexión con Google");
+    }
   }
   async function sincronizarAimHarder() {
     const avisoSoloGist = async (aviso) => {
@@ -3410,13 +3434,13 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado }));
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
 }
 // ---------- Ajustes › Equipo y salas: personas con su email (se guardan en Supabase) y salas
 const ROLES_EQUIPO = ["Entrenador personal", "Fisioterapeuta", "Nutricionista", "Entrenador personal / Fisio", "Recepción", "Otro"];
 const COLORES_EQUIPO = ["#0D9488", "#2563EB", "#D97706", "#9333EA", "#DB2777", "#0891B2", "#16A34A", "#DC2626", "#4F46E5", "#CA8A04"];
 const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || "").trim());
-function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado }) {
+function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }) {
   const h = React.createElement;
   const [nuevo, setNuevo] = useState({ name: "", role: "Entrenador personal", email: "", color: COLORES_EQUIPO[coaches.length % COLORES_EQUIPO.length] });
   const [aviso, setAviso] = useState("");
@@ -3467,6 +3491,14 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado 
   const pastilla = est.st === "ok" ? { t: "Guardado en Supabase", c: "ok" } : est.st === "guardando" || est.st === "cargando" ? { t: est.st === "guardando" ? "Guardando…" : "Cargando…", c: "" } : est.st === "error" ? { t: "Error al guardar", c: "warn" } : { t: caja && caja.estado === "ok" && !caja.puedeEditar ? "Solo lectura" : "Solo en este ordenador", c: "warn" };
   const conEmail = coaches.filter((c) => emailValido(c.email)).length;
   return h("div", { className: "eq-page" },
+    h("section", { className: "eq-card" },
+      h("div", { className: "eq-head" },
+        h("div", null,
+          h("h2", { className: "axis-display" }, "Calendario"),
+          h("p", null, invitarCal ? "Invitaciones ACTIVADAS: al sincronizar, cada coach con email recibe sus sesiones en su Google Calendar y se le avisa si se cambian o se borran." : "MODO PRUEBA: no se envía ninguna invitación a los coaches. Las sesiones se siguen creando en el calendario de la cuenta de Google conectada, pero sin invitados y sin avisos.")),
+        h("label", { className: "eq-check" + (esAdmin ? "" : " off"), title: esAdmin ? "" : "Solo un administrador de la Caja puede cambiarlo" },
+          h("input", { type: "checkbox", checked: !!invitarCal, disabled: !esAdmin, onChange: (e) => { if (e.target.checked && !window.confirm("¿Activar las invitaciones? Desde la próxima sincronización, los coaches con email recibirán las sesiones nuevas en su calendario.")) return; setInvitarCal(e.target.checked); } }),
+          h("span", null, "Enviar invitaciones a los coaches")))),
     h("section", { className: "eq-card" },
       h("div", { className: "eq-head" },
         h("div", null,

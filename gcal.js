@@ -14,7 +14,10 @@
 */
 (function () {
   var CLIENT_ID = "359527306675-a5vpmnrbq28mv34vjehfi02nmf7o9ve0.apps.googleusercontent.com";
-  var SCOPES = "https://www.googleapis.com/auth/calendar.events";
+  var SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly"; // un solo permiso para Calendar y Drive (lo pide «Sincronizar ahora»)
+  var PERM_KEY = "axis-gcal-permiso2";
+  var INVITAR_KEY = "axis-gcal-invitar"; // "1" = enviar invitaciones a los coaches; sin marcar = modo prueba (no se avisa a nadie)
+  var waiters = [];
   var API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
   var MAP_KEY = "axis-gcal-map";
   var LOCK_KEY = "axis-gcal-lock";
@@ -174,14 +177,20 @@
         connecting = false;
         if (resp.error) {
           accessToken = null;
-          setStatus('Desconectado. Pulsa "Conectar" una vez para activar el autoenvío.', true);
+          setStatus('Desconectado. Pulsa "Sincronizar ahora" para activar el calendario.', true);
+          waiters.splice(0).forEach(function (w) { w(false); });
           return;
         }
         accessToken = resp.access_token;
         tokenExpiresAt = Date.now() + (resp.expires_in || 3500) * 1000;
-        setStatus("Conectado · autoenvío activo mientras esta pestaña siga abierta.", false);
-        if (dedupBtn) dedupBtn.style.display = "inline-block";
+        try { nativeSetItem(PERM_KEY, "1"); } catch (e) {}
+        setStatus("Conectado · el calendario se actualiza con cada sincronización.", false);
+        waiters.splice(0).forEach(function (w) { w(true); });
         runCycle();
+      },
+      error_callback: function () {
+        connecting = false;
+        waiters.splice(0).forEach(function (w) { w(false); });
       }
     });
   }
@@ -191,13 +200,23 @@
     if (connectBtn) connectBtn.style.display = showConnect ? "inline-block" : "none";
   }
 
+  function hayPermiso() { try { return window.localStorage.getItem(PERM_KEY) === "1"; } catch (e) { return false; } }
+  /* Conecta con Google (si hace falta) y devuelve true/false. Se usa desde «Sincronizar ahora». */
+  function conectar(interactive) {
+    return new Promise(function (ok) {
+      if (accessToken && Date.now() < tokenExpiresAt - 5000) return ok(true);
+      waiters.push(ok);
+      connect(interactive);
+      setTimeout(function () { var i = waiters.indexOf(ok); if (i >= 0) { waiters.splice(i, 1); ok(false); } }, 90000);
+    });
+  }
   function connect(interactive) {
     ensureTokenClient();
     if (!tokenClient) { setTimeout(function () { connect(interactive); }, 500); return; }
     if (connecting) return;
     connecting = true;
     if (interactive) setStatus("Conectando…", false);
-    tokenClient.requestAccessToken({ prompt: interactive ? "consent" : "" });
+    tokenClient.requestAccessToken({ prompt: interactive && !hayPermiso() ? "consent" : "" });
     setTimeout(function () {
       if (connecting) {
         connecting = false;
@@ -206,6 +225,8 @@
     }, 6000);
   }
 
+  function invitar() { try { return window.localStorage.getItem(INVITAR_KEY) === "1"; } catch (e) { return false; } }
+  function avisos() { return invitar() ? "all" : "none"; }
   function coachOf(id, coaches) { return coaches.find(function (c) { return c.id === id; }); }
   function roomOf(id, rooms) { return rooms.find(function (r) { return r.id === id; }); }
 
@@ -213,7 +234,7 @@
     var coach = coachOf(s.coachId, coaches);
     var room = roomOf(s.roomId, rooms);
     var attendees = [];
-    if (coach && coach.email) attendees.push({ email: coach.email });
+    if (invitar() && coach && coach.email) attendees.push({ email: coach.email });
     return {
       summary: "Axis · " + s.title + " — " + ((coach && coach.name) || s.coachRaw || "?") + " (" + ((room && room.name) || "?") + ")",
       description: "Sala: " + ((room && room.name) || "?") + (s.client ? " · Cliente: " + s.client : ""),
@@ -290,7 +311,7 @@
 
       if (!coach || !coach.email) noEmail++;
       try {
-        var res = await api("?sendUpdates=all", {
+        var res = await api("?sendUpdates=" + avisos(), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body)
@@ -317,7 +338,7 @@
 
   /* ---------- borrado de sesiones eliminadas en AimHarder ---------- */
   async function deleteEventById(eventId) {
-    var res = await api("/" + encodeURIComponent(eventId) + "?sendUpdates=all", { method: "DELETE" });
+    var res = await api("/" + encodeURIComponent(eventId) + "?sendUpdates=" + avisos(), { method: "DELETE" });
     return res.ok || res.status === 404 || res.status === 410;
   }
 
@@ -425,7 +446,7 @@
 
   /* ---------- ciclo completo ---------- */
   async function runCycle() {
-    if (busy) return;
+    if (busy) return "ya se estaba actualizando";
     if (!accessToken) {
       var map = readMap();
       var today = todayISO();
@@ -435,10 +456,10 @@
       if (pending && connectBtn && connectBtn.style.display !== "none") {
         setStatus(pending + ' sesión(es) nueva(s) esperando. Pulsa "Conectar" para enviarlas.', true);
       }
-      return;
+      return "sin conexión con Google Calendar";
     }
-    if (Date.now() > tokenExpiresAt - 5000) { connect(false); return; }
-    if (!acquireLock()) return;
+    if (Date.now() > tokenExpiresAt - 5000) { connect(false); return "renovando el permiso de Google"; }
+    if (!acquireLock()) return "otra pestaña ya lo está actualizando";
 
     busy = true;
     try {
@@ -450,11 +471,9 @@
       if (del.removed) parts.push("borradas del Calendar " + del.removed);
       if (sent.fail) parts.push(sent.fail + " con error");
       if (sent.noEmail) parts.push(sent.noEmail + " sin email de coach");
-      if (parts.length && logLine) {
-        var stamp = new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-        logLine.textContent = "[" + stamp + "] " + parts.join(" · ") + ".";
-      }
-      if (!accessToken) setStatus('El acceso caducó. Pulsa "Conectar" para reactivar el autoenvío.', true);
+      if (!invitar()) parts.push("modo prueba: no se envía ninguna invitación a los coaches");
+      if (!accessToken) setStatus('El acceso caducó. Pulsa "Sincronizar ahora" para reactivar el calendario.', true);
+      return parts.length ? parts.join(" · ") : "calendario al día";
     } finally {
       busy = false;
       releaseLock();
@@ -463,13 +482,13 @@
 
   /* ---------- limpieza de duplicados ya creados ---------- */
   async function cleanupDuplicates() {
-    if (!accessToken) { setStatus('Conéctate primero.', true); return; }
-    dedupBtn.disabled = true;
+    if (!accessToken) return "Conecta primero con «Sincronizar ahora».";
+    var logLine = { textContent: "" };
     try {
       var now = new Date().toISOString();
       var horizon = new Date(Date.now() + 120 * 86400000).toISOString();
       var res = await api("?timeMin=" + encodeURIComponent(now) + "&timeMax=" + encodeURIComponent(horizon) + "&singleEvents=true&maxResults=2500&orderBy=startTime&q=" + encodeURIComponent("Axis"), {});
-      if (!res.ok) { logLine.textContent = "No se pudo leer el calendario (" + res.status + ")."; return; }
+      if (!res.ok) { return "No se pudo leer el calendario (" + res.status + ")."; }
       var data = await res.json();
       var items = (data.items || []).filter(function (ev) {
         return (ev.summary || "").indexOf("Axis ·") === 0 && ev.start && ev.start.dateTime;
@@ -496,9 +515,8 @@
         : "No se han encontrado duplicados futuros.";
     } catch (e) {
       logLine.textContent = "Error al limpiar duplicados: " + e.message;
-    } finally {
-      dedupBtn.disabled = false;
     }
+    return logLine.textContent;
   }
 
   /* Renovación silenciosa del token */
@@ -515,10 +533,15 @@
   }
 
   migrateOldFlags();
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", buildWidget);
-  } else {
-    buildWidget();
-  }
   waitForGis(20);
+  /* Si este navegador ya dio el permiso, intenta reconectar en silencio al abrir. */
+  if (hayPermiso()) setTimeout(function () { connect(false); }, 2500);
+  /* API para el botón general «Sincronizar ahora» del panel */
+  window.AxisGcal = {
+    hayPermiso: hayPermiso,
+    conectar: conectar,
+    ejecutar: function () { return runCycle(); },
+    limpiarDuplicados: cleanupDuplicates,
+    invitando: invitar
+  };
 })();
