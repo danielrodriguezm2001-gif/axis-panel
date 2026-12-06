@@ -2883,8 +2883,10 @@ function AxisPanel() {
     const anade = (t) => setAutoSyncState((st) => ({ ...st, msg: (st.msg ? st.msg + " · " : "") + t }));
     // Un solo permiso de Google (Drive + Calendar), pedido en el mismo clic.
     const conexion = clic === true && FD && FD.conectar ? FD.conectar(true).then(() => null, (e) => String(e.message || e)) : Promise.resolve(null);
-    await sincronizarAimHarder();
+    // Primero el permiso de Google (la ventana debe completarse), después AimHarder.
+    if (clic === true && FD && FD.conectar) setAutoSyncState({ status: "sync", msg: "Esperando el permiso de Google: elige tu cuenta y pulsa «Continuar» / «Permitir» en la ventana que se ha abierto…" });
     const fallo = await conexion;
+    await sincronizarAimHarder();
     if (fallo) return anade("⚠️ Google: " + fallo);
     if (FD && FD.hayPermiso()) anade("Drive: " + await sincronizarFacturasDrive({ caja, interactivo: false }));
     if (GC && FD && FD.tokenActual && FD.tokenActual()) GC.adoptarToken(FD.tokenActual());
