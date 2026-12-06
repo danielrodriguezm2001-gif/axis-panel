@@ -2655,15 +2655,15 @@ function AxisPanel() {
   // Equipo compartido en Supabase (axis_equipo): lo que se escribe en «Equipo y salas» se guarda ahí
   // y llega a todos los ordenadores; los emails son los que reciben las sesiones en el calendario.
   const [equipoEstado, setEquipoEstado] = useState({ st: "local", msg: "" });
-  // Invitaciones del calendario a los coaches: apagadas (modo prueba) hasta que se active aquí; el ajuste es común a todos los ordenadores.
-  const [invitarCal, setInvitarCalLocal] = useState(false);
+  // Invitaciones del calendario a los coaches: activadas salvo que se apaguen aquí (modo prueba); el ajuste es común a todos los ordenadores.
+  const [invitarCal, setInvitarCalLocal] = useState(true);
   const guardaInvitar = (v) => { try { window.localStorage.setItem("axis-gcal-invitar", v ? "1" : "0"); } catch (e) { /* sin guardar */ } };
   useEffect(() => {
     const sb = window.__cajaSb;
     if (!sb || caja.estado !== "ok") return;
     (async () => {
       const r = await sb.from("axis_ajustes").select("valor").eq("clave", "calendario_invitar").maybeSingle();
-      const v = !r.error && r.data ? r.data.valor === true : false;
+      const v = !r.error && r.data ? r.data.valor !== false : true;
       setInvitarCalLocal(v);
       guardaInvitar(v);
     })();

@@ -16,7 +16,7 @@
   var CLIENT_ID = "359527306675-a5vpmnrbq28mv34vjehfi02nmf7o9ve0.apps.googleusercontent.com";
   var SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly"; // un solo permiso para Calendar y Drive (lo pide «Sincronizar ahora»)
   var PERM_KEY = "axis-gcal-permiso2";
-  var INVITAR_KEY = "axis-gcal-invitar"; // "1" = enviar invitaciones a los coaches; sin marcar = modo prueba (no se avisa a nadie)
+  var INVITAR_KEY = "axis-gcal-invitar"; // "0" = modo prueba (no se avisa a nadie); por defecto se invita a los coaches con email
   var waiters = [];
   var API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
   var MAP_KEY = "axis-gcal-map";
@@ -225,7 +225,7 @@
     }, 6000);
   }
 
-  function invitar() { try { return window.localStorage.getItem(INVITAR_KEY) === "1"; } catch (e) { return false; } }
+  function invitar() { try { return window.localStorage.getItem(INVITAR_KEY) !== "0"; } catch (e) { return true; } }
   function avisos() { return invitar() ? "all" : "none"; }
   function coachOf(id, coaches) { return coaches.find(function (c) { return c.id === id; }); }
   function roomOf(id, rooms) { return rooms.find(function (r) { return r.id === id; }); }
