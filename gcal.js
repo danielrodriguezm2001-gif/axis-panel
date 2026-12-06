@@ -14,12 +14,13 @@
 */
 (function () {
   var CLIENT_ID = "359527306675-a5vpmnrbq28mv34vjehfi02nmf7o9ve0.apps.googleusercontent.com";
-  var SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/drive.readonly"; // un solo permiso para Calendar y Drive (lo pide «Sincronizar ahora»)
-  var PERM_KEY = "axis-gcal-permiso3";
+  var SCOPES = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.readonly"; // un solo permiso para Calendar y Drive (lo pide «Sincronizar ahora»)
+  var PERM_KEY = "axis-gcal-permiso4";
+  var CUENTA = "theaxistraining@gmail.com";   // cuenta de Google que crea los eventos e invita a cada coach
+  var CUENTA_KEY = "axis-gcal-cuenta";
   var CAL_KEY = "axis-gcal-calid";           // calendario «Axis · Sesiones» (donde van las sesiones de los demás coaches)
   var MIGRA_KEY = "axis-gcal-migrado-v3";
   var CAL_NOMBRE = "Axis · Sesiones";
-  var DUENO = "daniel";                       // las sesiones de este coach van al calendario principal de la cuenta conectada
   var INVITAR_KEY = "axis-gcal-invitar"; // "0" = modo prueba (no se avisa a nadie); por defecto se invita a los coaches con email
   var waiters = [];
   var API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
@@ -176,6 +177,7 @@
     if (tokenClient || !window.google || !window.google.accounts || !window.google.accounts.oauth2) return;
     tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
+      hint: CUENTA,
       scope: SCOPES,
       callback: function (resp) {
         connecting = false;
@@ -257,7 +259,7 @@
   function calId() { try { return window.localStorage.getItem(CAL_KEY) || ""; } catch (e) { return ""; } }
   /* A qué calendario va una sesión: solo las del dueño (Daniel) se crean, en el calendario principal de la cuenta conectada. */
   async function calendarioDe(coach) {
-    return coach && coach.id === DUENO ? "primary" : null; // las de otros coaches no se crean (ver «Pendiente» del manual)
+    return "primary"; // calendario de la cuenta conectada (theaxistraining@gmail.com); cada coach recibe su invitación
   }
 
   /* ---------- envío de sesiones nuevas ---------- */
@@ -305,7 +307,6 @@
          (mismo título y misma hora de inicio), se reutiliza y NO se crea otro. */
       var existing = null;
       var cal = await calendarioDe(coach);
-      if (!cal) continue; /* sesión de otro coach: no se crea ningún evento */
       var dayEvents = await listAxisEvents(s.date, cal);
       for (var j = 0; j < dayEvents.length; j++) {
         if (dayEvents[j].summary === body.summary &&
@@ -457,34 +458,6 @@
     return { removed: removed };
   }
 
-  /* Una sola vez: las sesiones de otros coaches que se crearon en el calendario principal se
-     borran de ahí (sin avisar a nadie). */
-  async function migrarAjenas() {
-    try { if (window.localStorage.getItem(MIGRA_KEY) === "1") return 0; } catch (e) {}
-    var map = readMap();
-    var sessions = readJSON("axis-sessions", []);
-    var coaches = readJSON("axis-coaches", []);
-    var byId = {};
-    sessions.forEach(function (s) { if (s) byId[String(s.id)] = s; });
-    var movidas = 0;
-    var ids = Object.keys(map);
-    for (var i = 0; i < ids.length; i++) {
-      var info = map[ids[i]];
-      if (!info || (info.cal && info.cal !== "primary")) continue;
-      var s = byId[ids[i]];
-      if (!s) continue;
-      var c = coachOf(s.coachId, coaches);
-      if (c && c.id === DUENO) continue;
-      var eventId = info.eventId || await findEventIdByDate(info.date, s.start || "", "primary");
-      var ok = true;
-      if (eventId) ok = await deleteEventById(eventId, "primary", true);
-      if (ok) { delete map[ids[i]]; movidas++; }
-    }
-    writeMap(map);
-    try { nativeSetItem(MIGRA_KEY, "1"); } catch (e) {}
-    return movidas;
-  }
-
   /* ---------- ciclo completo ---------- */
   async function runCycle() {
     if (busy) return "ya se estaba actualizando";
@@ -504,7 +477,7 @@
 
     busy = true;
     try {
-      var movidas = await migrarAjenas();
+      var movidas = 0;
       var sent = await sendPending();
       var del = await removeDeleted();
       var parts = [];
@@ -575,7 +548,9 @@
     setTimeout(function () { waitForGis(retries - 1); }, 500);
   }
 
-  migrateOldFlags();
+  /* (migrateOldFlags ya no se usa: el registro de enviadas es solo el mapa de eventos) */
+  /* Los eventos ahora los crea la cuenta principal: el registro de «ya enviadas» de otra cuenta no vale. */
+  try { if (window.localStorage.getItem(CUENTA_KEY) !== CUENTA) { writeMap({}); nativeSetItem(CUENTA_KEY, CUENTA); } } catch (e) {}
   waitForGis(20);
   /* Si este navegador ya dio el permiso, intenta reconectar en silencio al abrir. */
   if (hayPermiso()) setTimeout(function () { connect(false); }, 2500);
