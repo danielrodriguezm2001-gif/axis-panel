@@ -3317,10 +3317,14 @@ function AxisPanel() {
     .axis-syncbtn.girando svg { animation:axis-giro 1s linear infinite; }
     @keyframes axis-giro { to { transform:rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { .axis-syncbtn.girando svg { animation:none; } }
-    .axis-synctxt { flex-basis:100%; text-align:left; border:none; background:transparent; font:600 12px 'Barlow',sans-serif; color:rgba(255,255,255,.75); padding:0; cursor:pointer; }
-    .axis-synctxt.ok { color:#8FD3A8; }
-    .axis-synctxt.aviso { color:#F3C27A; }
-    @media (max-width: 900px) { .axis-synctxt { display:none; } }
+    .axis-syncbtn { position:relative; }
+    .axis-syncbadge { position:absolute; right:-3px; bottom:-3px; width:15px; height:15px; border-radius:50%; font:800 9px/15px 'Barlow',sans-serif; text-align:center; color:#fff; border:2px solid #0A0A0A; box-sizing:content-box; animation:axis-pop .25s ease-out; }
+    .axis-syncbadge.ok { background:#2E9E5B; }
+    .axis-syncbadge.aviso { background:#E09B2D; }
+    @keyframes axis-pop { from { transform:scale(.3); opacity:0; } to { transform:scale(1); opacity:1; } }
+    .axis-synctoast { position:fixed; top:16px; right:18px; z-index:50; display:flex; gap:12px; align-items:center; background:#fff; border:1px solid #F3D9B5; border-left:4px solid #E09B2D; border-radius:12px; padding:10px 14px; box-shadow:0 6px 20px rgba(18,33,27,.14); cursor:pointer; font:500 13px 'Barlow',sans-serif; color:#12211B; }
+    .axis-synctoast span { color:#2F6F6D; font-weight:600; }
+    @media (prefers-reduced-motion: reduce) { .axis-syncbadge { animation:none; } }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
     .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
     .axis-subitem { text-align:left; border:none; background:transparent; padding:8px 10px; border-radius:8px; font:500 14px 'Barlow',sans-serif; color:rgba(255,255,255,.6); cursor:pointer; }
@@ -3361,18 +3365,14 @@ function AxisPanel() {
       React.createElement("button", {
         type: "button",
         className: "axis-syncbtn" + (autoSyncState.status === "sync" ? " girando" : ""),
-        title: autoSyncState.status === "sync" ? "Sincronizando…" : "Sincronizar ahora (AimHarder, Drive y calendario)",
+        title: autoSyncState.status === "sync" ? "Sincronizando…" : syncRapido === "ok" ? "Sincronizado" : "Sincronizar ahora (AimHarder, Drive y calendario)",
         "aria-label": "Sincronizar ahora",
         disabled: !autoSyncUrl.trim() || autoSyncState.status === "sync",
         onClick: () => handleRealSync(true)
       }, React.createElement("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-        React.createElement("path", { d: "M20 11a8 8 0 0 0-14.3-4.6L4 8.5" }), React.createElement("path", { d: "M4 4v4.5h4.5" }), React.createElement("path", { d: "M4 13a8 8 0 0 0 14.3 4.6l1.7-2.1" }), React.createElement("path", { d: "M20 20v-4.5h-4.5" }))),
-      syncRapido && React.createElement("button", {
-        type: "button",
-        className: "axis-synctxt " + syncRapido,
-        onClick: () => setTab("sesiones"),
-        title: "Ver el detalle en Ajustes › Sincronización"
-      }, syncRapido === "sync" ? "Sincronizando…" : syncRapido === "ok" ? "Sincronizado ✓" : "Revisa la sincronización")),
+        React.createElement("path", { d: "M20 11a8 8 0 0 0-14.3-4.6L4 8.5" }), React.createElement("path", { d: "M4 4v4.5h4.5" }), React.createElement("path", { d: "M4 13a8 8 0 0 0 14.3 4.6l1.7-2.1" }), React.createElement("path", { d: "M20 20v-4.5h-4.5" })),
+        (syncRapido === "ok" || syncRapido === "aviso") && React.createElement("span", { className: "axis-syncbadge " + syncRapido, "aria-hidden": "true" }, syncRapido === "ok" ? "✓" : "!"))),
+    syncRapido === "aviso" && React.createElement("button", { type: "button", className: "axis-synctoast", onClick: () => setTab("sesiones") }, React.createElement("b", null, "Revisa la sincronización"), React.createElement("span", null, "Ver detalle")),
     React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, GRUPOS_NAV.map((g) => React.createElement(React.Fragment, { key: g.id }, React.createElement("button", {
       className: "axis-group" + (GRUPO_DE[tab] === g.id ? " on" : ""),
       "aria-current": GRUPO_DE[tab] === g.id ? "page" : void 0,
