@@ -2654,6 +2654,15 @@ function AxisPanel() {
   }, [coaches, loaded]);
   // Equipo compartido en Supabase (axis_equipo): lo que se escribe en «Equipo y salas» se guarda ahí
   // y llega a todos los ordenadores; los emails son los que reciben las sesiones en el calendario.
+  const [syncRapido, setSyncRapido] = useState("");
+  useEffect(() => {
+    if (autoSyncState.status === "sync") return setSyncRapido("sync");
+    if (autoSyncState.status === "error" || /⚠️/.test(autoSyncState.msg || "")) setSyncRapido("aviso");
+    else if (autoSyncState.status === "done") setSyncRapido("ok");
+    else return;
+    const t = setTimeout(() => setSyncRapido(""), 9e3);
+    return () => clearTimeout(t);
+  }, [autoSyncState.status, autoSyncState.msg]);
   const [equipoEstado, setEquipoEstado] = useState({ st: "local", msg: "" });
   // Invitaciones del calendario a los coaches: activadas salvo que se apaguen aquí (modo prueba); el ajuste es común a todos los ordenadores.
   const [invitarCal, setInvitarCalLocal] = useState(true);
@@ -3299,6 +3308,19 @@ function AxisPanel() {
     .axis-root h3 { letter-spacing:.01em; }
     .axis-root ::-webkit-scrollbar { height:10px; width:10px; }
     .axis-root ::-webkit-scrollbar-thumb { background:#CBD6D1; border-radius:999px; border:2px solid transparent; background-clip:padding-box; }
+    /* Botón rápido de sincronizar junto al logo */
+    .axis-brand { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 8px; }
+    .axis-syncbtn { flex:none; width:34px; height:34px; border-radius:50%; border:1px solid rgba(255,255,255,.28); background:rgba(255,255,255,.06); color:#fff; display:grid; place-items:center; cursor:pointer; transition:background .15s, border-color .15s; }
+    .axis-syncbtn:hover:not(:disabled) { background:#2F6F6D; border-color:#2F6F6D; }
+    .axis-syncbtn:disabled { opacity:.55; cursor:not-allowed; }
+    .axis-syncbtn:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+    .axis-syncbtn.girando svg { animation:axis-giro 1s linear infinite; }
+    @keyframes axis-giro { to { transform:rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .axis-syncbtn.girando svg { animation:none; } }
+    .axis-synctxt { flex-basis:100%; text-align:left; border:none; background:transparent; font:600 12px 'Barlow',sans-serif; color:rgba(255,255,255,.75); padding:0; cursor:pointer; }
+    .axis-synctxt.ok { color:#8FD3A8; }
+    .axis-synctxt.aviso { color:#F3C27A; }
+    @media (max-width: 900px) { .axis-synctxt { display:none; } }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
     .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
     .axis-subitem { text-align:left; border:none; background:transparent; padding:8px 10px; border-radius:8px; font:500 14px 'Barlow',sans-serif; color:rgba(255,255,255,.6); cursor:pointer; }
@@ -3335,7 +3357,22 @@ function AxisPanel() {
   };
   return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), React.createElement("aside", { className: "axis-side" },
     React.createElement("div", { className: "axis-brand" },
-      React.createElement("img", { className: "axis-logo", src: "img/axis-logo-blanco.png", alt: "Axis Health & Performance", width: 480, height: 142 })),
+      React.createElement("img", { className: "axis-logo", src: "img/axis-logo-blanco.png", alt: "Axis Health & Performance", width: 480, height: 142 }),
+      React.createElement("button", {
+        type: "button",
+        className: "axis-syncbtn" + (autoSyncState.status === "sync" ? " girando" : ""),
+        title: autoSyncState.status === "sync" ? "Sincronizando…" : "Sincronizar ahora (AimHarder, Drive y calendario)",
+        "aria-label": "Sincronizar ahora",
+        disabled: !autoSyncUrl.trim() || autoSyncState.status === "sync",
+        onClick: () => handleRealSync(true)
+      }, React.createElement("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+        React.createElement("path", { d: "M20 11a8 8 0 0 0-14.3-4.6L4 8.5" }), React.createElement("path", { d: "M4 4v4.5h4.5" }), React.createElement("path", { d: "M4 13a8 8 0 0 0 14.3 4.6l1.7-2.1" }), React.createElement("path", { d: "M20 20v-4.5h-4.5" }))),
+      syncRapido && React.createElement("button", {
+        type: "button",
+        className: "axis-synctxt " + syncRapido,
+        onClick: () => setTab("sesiones"),
+        title: "Ver el detalle en Ajustes › Sincronización"
+      }, syncRapido === "sync" ? "Sincronizando…" : syncRapido === "ok" ? "Sincronizado ✓" : "Revisa la sincronización")),
     React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, GRUPOS_NAV.map((g) => React.createElement(React.Fragment, { key: g.id }, React.createElement("button", {
       className: "axis-group" + (GRUPO_DE[tab] === g.id ? " on" : ""),
       "aria-current": GRUPO_DE[tab] === g.id ? "page" : void 0,
