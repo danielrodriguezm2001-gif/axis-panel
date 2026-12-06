@@ -317,7 +317,7 @@
           try { localStorage.setItem(CLAVE_PERMISO, "1"); } catch (e) { /* sin guardar */ }
           ok(token);
         },
-        error_callback: (e) => mal(new Error(e && e.type === "popup_failed_to_open" ? "El navegador ha bloqueado la ventana de Google. Pulsa «Sincronizar» a mano." : "No se ha podido pedir el permiso de Drive."))
+        error_callback: (e) => mal(new Error(e && e.type === "popup_failed_to_open" ? "El navegador ha bloqueado la ventana de Google: permite las ventanas emergentes de esta página y pulsa «Sincronizar ahora» otra vez." : e && e.type === "popup_closed" ? "Se cerró la ventana de Google antes de aceptar los permisos. Pulsa «Sincronizar ahora» otra vez y acepta (Drive y Calendar)." : "No se ha podido pedir el permiso de Google" + (e && e.type ? " (" + e.type + ")" : "") + ". Pulsa «Sincronizar ahora» otra vez."))
       });
       tc.requestAccessToken({ prompt: interactivo && !hayPermiso() ? "select_account" : "" }); // al pulsar a mano, deja elegir la cuenta de Google de cada persona
     });
