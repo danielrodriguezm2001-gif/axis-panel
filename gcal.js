@@ -541,6 +541,14 @@
     hayPermiso: hayPermiso,
     conectar: conectar,
     ejecutar: function () { return runCycle(); },
+    /* Usa el permiso de Google que ya se pidió para Drive (mismo permiso: Drive + Calendar) en el clic de «Sincronizar ahora». */
+    adoptarToken: function (t) {
+      if (!t || !t.token) return false;
+      accessToken = t.token; tokenExpiresAt = t.caduca;
+      try { nativeSetItem(PERM_KEY, "1"); } catch (e) {}
+      setStatus("Conectado · el calendario se actualiza con cada sincronización.", false);
+      return true;
+    },
     limpiarDuplicados: cleanupDuplicates,
     invitando: invitar
   };

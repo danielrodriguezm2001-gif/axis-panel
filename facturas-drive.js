@@ -491,5 +491,5 @@
     return { revisados: archivos.length, nuevas, revisar, omitidas };
   }
 
-  return { parseFactura, parseEmitida, sincronizar, conectar: pedirToken, hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
+  return { parseFactura, parseEmitida, sincronizar, conectar: pedirToken, tokenActual: () => (token && Date.now() < caduca ? { token, caduca } : null), hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
 });

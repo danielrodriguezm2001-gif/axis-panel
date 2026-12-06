@@ -2885,6 +2885,7 @@ function AxisPanel() {
     const fallo = await conexion;
     if (fallo) return anade("⚠️ Google: " + fallo);
     if (FD && FD.hayPermiso()) anade("Drive: " + await sincronizarFacturasDrive({ caja, interactivo: false }));
+    if (GC && FD && FD.tokenActual && FD.tokenActual()) GC.adoptarToken(FD.tokenActual());
     if (GC && (clic === true || GC.hayPermiso())) {
       const ok = await GC.conectar(false);
       anade(ok ? "Calendario: " + await GC.ejecutar() : "⚠️ Calendario: sin conexión con Google");
