@@ -255,24 +255,9 @@
   }
   function calApi(cal) { return "https://www.googleapis.com/calendar/v3/calendars/" + encodeURIComponent(cal || "primary") + "/events"; }
   function calId() { try { return window.localStorage.getItem(CAL_KEY) || ""; } catch (e) { return ""; } }
-  /* Calendario secundario «Axis · Sesiones»: se crea una vez y su id se comparte entre ordenadores. */
-  async function asegurarCalendario() {
-    var id = calId();
-    if (id) return id;
-    var res = await fetch("https://www.googleapis.com/calendar/v3/calendars", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
-      body: JSON.stringify({ summary: CAL_NOMBRE, timeZone: "Europe/Madrid", description: "Todas las sesiones de Axis. Cada coach recibe solo las suyas como invitación." })
-    });
-    if (!res.ok) throw new Error("No se pudo crear el calendario «" + CAL_NOMBRE + "» (" + res.status + ")");
-    var j = await res.json();
-    try { nativeSetItem(CAL_KEY, j.id); } catch (e) {}
-    return j.id;
-  }
-  /* A qué calendario va una sesión: la del dueño al principal; las demás al calendario «Axis · Sesiones». */
+  /* A qué calendario va una sesión: solo las del dueño (Daniel) se crean, en el calendario principal de la cuenta conectada. */
   async function calendarioDe(coach) {
-    if (coach && coach.id === DUENO) return "primary";
-    return await asegurarCalendario();
+    return coach && coach.id === DUENO ? "primary" : null; // las de otros coaches no se crean (ver «Pendiente» del manual)
   }
 
   /* ---------- envío de sesiones nuevas ---------- */
@@ -319,8 +304,8 @@
       /* Antiduplicados: si ya hay un evento idéntico en el Calendar
          (mismo título y misma hora de inicio), se reutiliza y NO se crea otro. */
       var existing = null;
-      var cal;
-      try { cal = await calendarioDe(coach); } catch (e) { fail++; errCal = String(e.message || e); break; }
+      var cal = await calendarioDe(coach);
+      if (!cal) continue; /* sesión de otro coach: no se crea ningún evento */
       var dayEvents = await listAxisEvents(s.date, cal);
       for (var j = 0; j < dayEvents.length; j++) {
         if (dayEvents[j].summary === body.summary &&
@@ -473,7 +458,7 @@
   }
 
   /* Una sola vez: las sesiones de otros coaches que se crearon en el calendario principal se
-     borran de ahí (sin avisar a nadie) y se vuelven a crear en «Axis · Sesiones». */
+     borran de ahí (sin avisar a nadie). */
   async function migrarAjenas() {
     try { if (window.localStorage.getItem(MIGRA_KEY) === "1") return 0; } catch (e) {}
     var map = readMap();
@@ -523,7 +508,7 @@
       var sent = await sendPending();
       var del = await removeDeleted();
       var parts = [];
-      if (movidas) parts.push(movidas + " sesiones de otros coaches movidas a «" + CAL_NOMBRE + "»");
+      if (movidas) parts.push(movidas + " sesiones de otros coaches quitadas de tu calendario principal");
       if (sent.ok) parts.push("enviadas " + sent.ok);
       if (sent.linked) parts.push(sent.linked + " ya estaban en el Calendar (vinculadas, sin reenviar)");
       if (del.removed) parts.push("borradas del Calendar " + del.removed);
