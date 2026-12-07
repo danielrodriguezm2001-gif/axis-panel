@@ -192,7 +192,12 @@
     const mIrpf = c.match(/retencionirpf(\d+)%\(?s\/?[\d.,]*€?\)?([\d.,]+)€?/);
     const mTotalPagar = c.match(/totalapagar([\d.,]+)€?/);
     const esCoach = categoria === "Pagos a entrenadores";
-    if (esCoach && mIrpf) notas.push(`Retención IRPF ${mIrpf[1]} %: ${numero(mIrpf[2]).toFixed(2).replace(".", ",")} € (Axis la ingresa en el modelo 111).` + (mTotalPagar ? ` Transferencia al entrenador: ${numero(mTotalPagar[1]).toLocaleString("es-ES", { minimumFractionDigits: 2 })} €.` : ""));
+    // Lo que se transfiere: con un solo tipo de IVA se calcula (algunos PDF pierden cifras en «Total a pagar»).
+    const transferencia = (irpf) => {
+      const v = !lineasIva && total != null ? total - irpf : (mTotalPagar ? numero(mTotalPagar[1]) : NaN);
+      return isFinite(v) ? ` Transferencia al entrenador: ${v.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €.` : "";
+    };
+    if (esCoach && mIrpf) notas.push(`Retención IRPF ${mIrpf[1]} %: ${numero(mIrpf[2]).toFixed(2).replace(".", ",")} € (Axis la ingresa en el modelo 111).` + transferencia(numero(mIrpf[2])));
 
     // Filas (una por tipo de IVA)
     const filas = [];

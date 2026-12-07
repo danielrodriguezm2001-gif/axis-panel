@@ -1996,7 +1996,7 @@ function useContaGastos(caja) {
       await cargar();
     }
   };
-  return { listo, cargado, gastos, cajaGastos, error, api };
+  return { listo, cargado, gastos, cajaGastos, error, api, recargar: cargar };
 }
 
 // Sincroniza las facturas de Drive con Contabilidad. Devuelve un texto para mostrar.
@@ -2485,6 +2485,19 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
   const [msg, setMsg] = useState({ ok: true, t: "" });
   const [busy, setBusy] = useState(false);
 
+  // Leer solo Drive (sin AimHarder): con el botón de «Gastos», y al entrar si Google sigue conectado.
+  const [drive, setDrive] = useState({ leyendo: false, msg: "" });
+  const leerDrive = async (interactivo) => {
+    setDrive({ leyendo: true, msg: "Leyendo las facturas de Drive…" });
+    const msg = await sincronizarFacturasDrive({ caja, interactivo, onEstado: (t) => setDrive({ leyendo: true, msg: t }) });
+    await conta.recargar();
+    setDrive({ leyendo: false, msg });
+  };
+  useEffect(() => {
+    const FD = window.FacturasDrive;
+    if (esGastos && conta.listo && caja.puedeEditar && FD && FD.tokenActual() && Date.now() - SINC_DRIVE_ULTIMA > 3e4) leerDrive(false);
+  }, [conta.listo]);
+
   // Movimientos: ingresos cobrados y gastos, cada uno con su base, IVA y total.
   const movs = useMemo(() => {
     const m = [];
@@ -2637,7 +2650,9 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
         h("button", { onClick: () => setAnio(String(Number(anio) + 1)), "aria-label": "A\xF1o siguiente" }, "→")),
       seg([[false, "Todo"], [true, "Sin efectivo"]], sinEfectivo, setSinEfectivo),
       seg([[true, "Con IVA"], [false, "Sin IVA"]], conIva, setConIva)),
-    esGastos && h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Las facturas de la carpeta «Gastos» de Drive se apuntan solas al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización")),
+    esGastos && conta.listo && caja.puedeEditar && h("div", { style: { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" } },
+      h("button", { type: "button", className: "axis-btn primary", disabled: drive.leyendo, onClick: () => leerDrive(true) }, drive.leyendo ? "Leyendo Drive…" : "Actualizar desde Drive"),
+      h("span", { style: { fontSize: 13, color: C_MUTED, flex: "1 1 260px" }, role: "status" }, drive.msg || "Si cambias, añades o borras una factura en la carpeta «Gastos» de Drive, pulsa aquí.")),
     !conta.listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver y apuntar los gastos, entra con tu usuario en la pesta\xF1a \xABCaja\xBB. Mientras tanto solo se ven los ingresos."),
     conta.error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, conta.error),
     !esGastos && conta.listo && conta.cargado && h(SaldoBanco, { payments, gastos: conta.gastos, caja, box }),
