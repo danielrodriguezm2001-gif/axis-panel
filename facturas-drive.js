@@ -24,9 +24,9 @@
     { re: /bnp\s*paribas/i, nombre: "BNP Paribas Lease Group", categoria: "Material y equipamiento", forma: "domiciliado", concepto: () => "Leasing ecógrafo (contrato A1D14537)" },
     { re: /cora\s*office|bureau\s*vall/i, nombre: "Cora Office S.L. (Bureau Vallée Castelldefels)", categoria: "Otros", forma: "tarjeta", concepto: () => "Material de oficina / impresiones" },
     { re: /global\s*gr[aà]fica/i, nombre: "Global Gràfica 2014 S.L.", categoria: "Marketing y publicidad", forma: "banco", concepto: () => "Material con estampación" },
-    { re: /mart[ií]\s*soler|nutrilab/i, nombre: "Martí Soler Cot", categoria: "Pagos a entrenadores", forma: "banco", concepto: (m) => "Servicios de nutrición prestados a Axis · " + m },
-    { re: /marc\s*s[aá]nchez\s*rosa|^msr-/i, nombre: "Marc Sánchez Rosa", categoria: "Pagos a entrenadores", forma: "banco", concepto: () => "Servicios prestados a Axis" },
-    { re: /erik\s*ord[oó][nñ]ez|^eob-/i, nombre: "Erik Ordóñez Benavides", categoria: "Pagos a entrenadores", forma: "banco", concepto: () => "Servicios prestados a Axis" }
+    { re: /mart[ií]\s*soler|nutrilab/i, junto: /martisoler/, nombre: "Martí Soler Cot", categoria: "Pagos a entrenadores", forma: "banco", concepto: (m) => "Servicios de nutrición prestados a Axis · " + m },
+    { re: /marc\s*s[aá]nchez\s*rosa|^msr[-\s]?\d/i, junto: /marcsanchezrosa/, nombre: "Marc Sánchez Rosa", categoria: "Pagos a entrenadores", forma: "banco", concepto: () => "Servicios prestados a Axis" },
+    { re: /erik\s*ord[oó][nñ]ez|^eob[-\s]?\d/i, junto: /erikordonez/, nombre: "Erik Ordóñez Benavides", categoria: "Pagos a entrenadores", forma: "banco", concepto: () => "Servicios prestados a Axis" }
   ];
 
   // ---------- Utilidades de texto ----------
@@ -121,7 +121,7 @@
     const avisos = [];
 
     // Proveedor
-    let prov = PROVEEDORES.find((p) => p.re.test(t) || p.re.test(base));
+    let prov = PROVEEDORES.find((p) => p.re.test(t) || p.re.test(base) || (p.junto && p.junto.test(c)));
     let proveedor = prov ? prov.nombre : "";
     if (!proveedor) {
       const lineas = t.split("\n").map((l) => l.trim()).filter(Boolean);
