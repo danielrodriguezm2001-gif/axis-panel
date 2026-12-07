@@ -1755,7 +1755,7 @@ const GRUPOS_NAV = [
   { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
   { id: "kpis", label: "KPIs", ico: "kpis", items: [["kpis", "KPIs"]] },
   { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"]] },
-  { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["tesoreria", "Banco y caja"], ["conta", "Resultado e IVA"], ["gastos", "Gastos"], ["gestoria", "Facturaci\xF3n"]] },
+  { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["conta", "Resultado e IVA"], ["gastos", "Gastos"], ["gestoria", "Facturaci\xF3n"]] },
   { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
   { id: "gestion", label: "Clientes y bonos", ico: "gestion", items: [["gestion", "Gesti\xF3n"]] },
   { id: "ajustes", label: "Ajustes", ico: "ajustes", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
@@ -2388,9 +2388,8 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
       resumenGraf,
       h("p", { className: "ct-note" }, `* Mes en curso. Datos desde ${monthLabel(datos.inicio).toLowerCase()}, que es desde cuando hay sincronización de AimHarder; los primeros meses pueden salir bajos o con muchos «nuevos». Pulsa una barra para ver ese mes en las tarjetas.`)));
 }
-// ---------- Banco y caja: cuánto dinero hay, a partir de un punto de partida (saldo en una fecha) editable
-// Banco  = saldo de partida + cobros que no son en efectivo − gastos de Contabilidad que no son en efectivo.
-// Efectivo = el mismo cálculo que la Caja (caja_config + cobros y gastos de la Caja).
+// ---------- Saldo del banco (en Contabilidad), como el «Efectivo inicial» de la Caja pero para el banco:
+// se apunta cuánto había en una fecha y desde ahí suma los cobros y resta los gastos que no son en efectivo.
 function importeACents(txt) {
   let s = String(txt).replace(/[\s€]/g, "");
   if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
@@ -2398,174 +2397,69 @@ function importeACents(txt) {
   const n = /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
-function TesoreriaTab({ payments, caja, irASync }) {
+function SaldoBanco({ payments, gastos, caja, box }) {
   const h = React.createElement;
-  const conta = useContaGastos(caja);
   const sb = window.__cajaSb;
-  const esAdmin = conta.listo && caja.rol === "admin";
   const hoy = todayISO();
-  const [datos, setDatos] = useState(null); // { banco, efectivo, cobrosCaja }
-  const [error, setError] = useState("");
-  const [cuenta, setCuenta] = useState("banco");
-  const [mesSel, setMesSel] = useState(hoy.slice(0, 7));
-  const [editando, setEditando] = useState(null);
+  const [punto, setPunto] = useState(void 0); // undefined = leyendo, null = sin apuntar
   const [form, setForm] = useState({ imp: "", fecha: "" });
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState({ ok: true, t: "" });
   const [busy, setBusy] = useState(false);
-  const [todos, setTodos] = useState(false);
-
-  const cargar = async () => {
-    try {
-      const [a, c, p] = await Promise.all([
-        sb.from("axis_ajustes").select("valor").eq("clave", "banco_saldo_inicial").maybeSingle(),
-        sb.from("caja_config").select("*").eq("id", 1).maybeSingle(),
-        sb.from("caja_pagos").select("fecha,importe_cents,estado,cliente_nombre,concepto").range(0, 9999)
-      ]);
-      for (const r of [a, c, p]) if (r.error) throw r.error;
-      const v = a.data && a.data.valor;
-      setDatos({
-        banco: v && v.fecha ? { cents: Number(v.cents) || 0, fecha: v.fecha } : null,
-        efectivo: c.data ? { cents: c.data.saldo_inicial_efectivo_cents || 0, fecha: c.data.saldo_inicial_fecha || "" } : { cents: 0, fecha: "" },
-        cobrosCaja: p.data || []
-      });
-      setError("");
-    } catch (e) {
-      setError("No se han podido leer los saldos (" + (e.message || e) + ").");
-    }
+  const ponerPunto = (p) => {
+    setPunto(p);
+    setForm({ imp: p ? String(p.cents / 100).replace(".", ",") : "", fecha: p ? p.fecha : hoy });
   };
   useEffect(() => {
-    if (!conta.listo) return;
-    cargar();
-    let t = null;
-    const refrescar = () => { clearTimeout(t); t = setTimeout(cargar, 250); };
-    const canal = sb.channel("axis-tesoreria")
-      .on("postgres_changes", { event: "*", schema: "public", table: "caja_pagos" }, refrescar)
-      .on("postgres_changes", { event: "*", schema: "public", table: "caja_config" }, refrescar)
-      .subscribe();
-    return () => { clearTimeout(t); sb.removeChannel(canal); };
-  }, [conta.listo]);
+    let vivo = true;
+    sb.from("axis_ajustes").select("valor").eq("clave", "banco_saldo_inicial").maybeSingle().then((r) => {
+      if (!vivo) return;
+      if (r.error) { setMsg({ ok: false, t: "No se ha podido leer el saldo del banco (" + r.error.message + ")." }); return; }
+      const v = r.data && r.data.valor;
+      ponerPunto(v && v.fecha ? { cents: Number(v.cents) || 0, fecha: v.fecha } : null);
+    });
+    return () => { vivo = false; };
+  }, []);
 
-  // Movimientos de cada cuenta desde su fecha de partida hasta hoy, con el saldo tras cada uno (en céntimos).
-  const calcular = (punto, lista) => {
-    if (!punto) return null;
-    const movs = lista.filter((m) => m.fecha && m.cents && m.fecha >= (punto.fecha || "0000") && m.fecha <= hoy)
-      .sort((a, b) => a.fecha.localeCompare(b.fecha) || b.cents - a.cents);
-    let saldo = punto.cents;
-    for (const m of movs) { saldo += m.cents; m.saldo = saldo; }
-    const primero = (punto.fecha || (movs[0] && movs[0].fecha) || hoy).slice(0, 7);
-    const meses = [];
-    let ini = punto.cents;
-    for (let ym = primero; ym <= hoy.slice(0, 7); ym = shiftMonth(ym, 1)) {
-      const del = movs.filter((m) => m.fecha.startsWith(ym));
-      const ent = del.reduce((a, m) => a + (m.cents > 0 ? m.cents : 0), 0);
-      const sal = del.reduce((a, m) => a - (m.cents < 0 ? m.cents : 0), 0);
-      meses.push({ ym, ini, ent, sal, fin: ini + ent - sal });
-      ini += ent - sal;
-    }
-    return { punto, movs, meses, saldo };
-  };
-
-  const listaBanco = [];
-  for (const p of payments) if (p.st === "fin" && p.met !== "efectivo") listaBanco.push({ fecha: p.d, cents: Math.round(p.amt * 100), texto: p.cl || p.co || "Cobro", sub: [p.co || p.cat, metodoLabel(p.met)].filter(Boolean).join(" · ") });
-  for (const g of conta.gastos) if (g.forma_pago !== "efectivo") listaBanco.push({ fecha: g.fecha, cents: -g.total_cents, texto: g.proveedor || g.concepto, sub: g.concepto });
-  const listaEfectivo = [];
-  for (const c of datos ? datos.cobrosCaja : []) if (c.estado === "cobrado" && c.importe_cents > 0) listaEfectivo.push({ fecha: c.fecha, cents: c.importe_cents, texto: c.cliente_nombre || "Cobro", sub: c.concepto });
-  for (const g of conta.cajaGastos) if (g.estado === "pagado") listaEfectivo.push({ fecha: g.fecha, cents: -g.total_cents, texto: g.concepto, sub: g.categoria });
-
-  const banco = datos && calcular(datos.banco, listaBanco);
-  const efectivo = datos && calcular(datos.efectivo, listaEfectivo);
-  const sel = cuenta === "banco" ? banco : efectivo;
+  const cuenta = (fecha) => punto && fecha && fecha >= punto.fecha && fecha <= hoy;
+  let entradas = 0, salidas = 0;
+  for (const p of payments) if (p.st === "fin" && p.met !== "efectivo" && cuenta(p.d)) entradas += Math.round(p.amt * 100);
+  for (const g of gastos) if (g.forma_pago !== "efectivo" && cuenta(g.fecha)) salidas += g.total_cents;
+  const ahora = punto ? punto.cents + entradas - salidas : null;
   const eur = (c) => eurC(c / 100);
-  const gastosEfectivoFuera = conta.gastos.filter((g) => g.forma_pago === "efectivo" && datos && g.fecha >= (datos.efectivo.fecha || "0000"));
 
-  const abrir = (k) => {
-    const p = datos && datos[k];
-    setForm({ imp: p ? String(p.cents / 100).replace(".", ",") : "", fecha: p && p.fecha ? p.fecha : hoy });
-    setEditando(k);
-    setMsg("");
-  };
   const guardar = async (ev) => {
     ev.preventDefault();
     const cents = importeACents(form.imp);
-    if (cents == null) { setMsg("Escribe un importe válido, por ejemplo 4.699,99"); return; }
-    if (!form.fecha) { setMsg("Pon la fecha de ese saldo."); return; }
+    if (cents == null) { setMsg({ ok: false, t: "Escribe un importe válido, por ejemplo 4.699,99" }); return; }
+    if (!form.fecha) { setMsg({ ok: false, t: "Pon la fecha de ese saldo." }); return; }
     setBusy(true);
     try {
-      const ahora = new Date().toISOString();
-      const r = editando === "banco"
-        ? await sb.from("axis_ajustes").upsert({ clave: "banco_saldo_inicial", valor: { cents, fecha: form.fecha }, updated_at: ahora }).select()
-        : await sb.from("caja_config").update({ saldo_inicial_efectivo_cents: cents, saldo_inicial_fecha: form.fecha, updated_at: ahora }).eq("id", 1).select();
+      const r = await sb.from("axis_ajustes").upsert({ clave: "banco_saldo_inicial", valor: { cents, fecha: form.fecha }, updated_at: new Date().toISOString() }).select();
       if (r.error) throw r.error;
-      if (!r.data || !r.data.length) throw new Error("tu usuario no puede cambiarlo");
-      await cargar();
-      setEditando(null);
+      ponerPunto({ cents, fecha: form.fecha });
+      setMsg({ ok: true, t: "Saldo del banco guardado." });
     } catch (e) {
-      setMsg("No se ha guardado: " + (e.message || e));
+      setMsg({ ok: false, t: "No se ha guardado: " + (e.message || e) });
     } finally {
       setBusy(false);
     }
   };
-
-  const box = { background: "#fff", border: "1px solid #E3E9E6", borderRadius: 16, padding: "18px 20px", boxShadow: "0 1px 2px rgba(18,33,27,.04)" };
-  const th = { padding: "9px 10px", borderBottom: "1px solid #E3E9E6", fontSize: 11.5, letterSpacing: ".06em", textTransform: "uppercase", fontWeight: 600, color: C_MUTED, textAlign: "right", whiteSpace: "nowrap" };
-  const td = { padding: "10px", borderBottom: "1px solid #EDF1EF", fontSize: 14, textAlign: "right", whiteSpace: "nowrap" };
   const lbl = { fontSize: 12, color: C_MUTED, display: "grid", gap: 3 };
 
-  if (!conta.listo) return h("div", { className: "ct-page" }, h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver cuánto dinero hay en el banco y en la caja, entra con tu usuario en la pestaña «Caja»."));
-  if (!datos || !conta.cargado) return h("div", { className: "ct-page" }, h("div", { style: { ...box, fontSize: 13, color: error || conta.error ? C_BAD : C_MUTED } }, error || conta.error || "Cargando los saldos…"));
-
-  const tarjeta = (k, titulo, calc, color) => h("div", { key: k, className: "ct-kpi", style: { "--k": color } },
-    h("div", { className: "t" }, titulo),
-    h("div", { className: "v", style: { color: calc && calc.saldo < 0 ? C_BAD : C_INK } }, calc ? eur(calc.saldo) : "–"),
-    h("div", { style: { fontSize: 12.5, color: C_MUTED, marginTop: 4 } }, calc
-      ? `Partida: ${eur(calc.punto.cents)}${calc.punto.fecha ? " el " + fmtDMY(calc.punto.fecha) : ""}`
-      : "Sin punto de partida"),
-    esAdmin && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12, marginTop: 8 }, onClick: () => abrir(k) }, calc ? "Editar punto de partida" : "Poner punto de partida"));
-
-  const delMes = sel ? sel.movs.filter((m) => m.fecha.startsWith(mesSel)).reverse() : [];
-
-  return h("div", { className: "ct-page" },
-    error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, error),
-    !payments.length && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "No hay cobros cargados en este dispositivo, así que el saldo del banco está incompleto. ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización")),
-    h("div", { className: "ct-kpis" },
-      h("div", { className: "ct-kpi", style: { "--k": "#12211B" } },
-        h("div", { className: "t" }, "Dinero total ahora"),
-        h("div", { className: "v" }, banco && efectivo ? eur(banco.saldo + efectivo.saldo) : "–"),
-        h("div", { style: { fontSize: 12.5, color: C_MUTED, marginTop: 4 } }, `Banco + efectivo, a ${fmtDMY(hoy)}`)),
-      tarjeta("banco", "En el banco", banco, "#2F6F6D"),
-      tarjeta("efectivo", "Efectivo en caja", efectivo, "#2E7D4F")),
-    editando && h("form", { onSubmit: guardar, style: { ...box, display: "grid", gap: 10 } },
-      h("h2", { className: "axis-display", style: { margin: 0, fontSize: 20, textTransform: "uppercase" } }, editando === "banco" ? "Punto de partida del banco" : "Punto de partida del efectivo"),
-      h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Escribe cuánto había y qué día. Se cuentan los movimientos de ese día en adelante.", editando === "efectivo" ? " Es el mismo «Efectivo inicial» de la Caja: se cambia en los dos sitios." : ""),
-      h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" } },
-        h("label", { style: lbl }, "Saldo (€)", h("input", { className: "axis-input", inputMode: "decimal", value: form.imp, autoFocus: true, onChange: (e) => setForm({ ...form, imp: e.target.value }) })),
-        h("label", { style: lbl }, "Fecha", h("input", { type: "date", className: "axis-input", value: form.fecha, max: hoy, onChange: (e) => setForm({ ...form, fecha: e.target.value }) })),
-        h("button", { type: "submit", className: "axis-btn primary", disabled: busy }, busy ? "Guardando…" : "Guardar"),
-        h("button", { type: "button", className: "axis-btn ghost", onClick: () => setEditando(null) }, "Cancelar")),
-      msg && h("div", { style: { fontSize: 13, color: C_BAD } }, msg)),
-    h("div", { className: "ct-bar" },
-      h("span", { className: "ct-seg" }, [["banco", "Banco"], ["efectivo", "Efectivo"]].map(([v, t]) => h("button", { key: v, type: "button", className: cuenta === v ? "on" : "", onClick: () => { setCuenta(v); setTodos(false); } }, t)))),
-    !sel ? h("div", { style: { ...box, fontSize: 13, color: C_MUTED } }, "Pon el punto de partida para ver los movimientos.") : h(React.Fragment, null,
-      h("section", { style: { ...box, overflowX: "auto" } },
-        h("h2", { className: "axis-display", style: { margin: "0 0 12px", fontSize: 22, textTransform: "uppercase" } }, "Mes a mes"),
-        h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 520 } },
-          h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes"), ["Había", "Entradas", "Salidas", "Queda"].map((t) => h("th", { key: t, style: th }, t)))),
-          h("tbody", null, [...sel.meses].reverse().map((m) => h("tr", { key: m.ym, onClick: () => { setMesSel(m.ym); setTodos(false); }, style: { cursor: "pointer", background: m.ym === mesSel ? "#F4F7F5" : void 0 } },
-            h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, monthLabel(m.ym)),
-            h("td", { style: { ...td, color: C_MUTED } }, eur(m.ini)),
-            h("td", { style: { ...td, color: C_GOOD } }, m.ent ? "+" + eur(m.ent) : "–"),
-            h("td", { style: { ...td, color: C_BAD } }, m.sal ? "−" + eur(m.sal) : "–"),
-            h("td", { style: { ...td, fontWeight: 800, color: m.fin < 0 ? C_BAD : C_INK } }, eur(m.fin))))))),
-      h("section", { style: box },
-        h("h2", { className: "axis-display", style: { margin: "0 0 10px", fontSize: 20, textTransform: "uppercase" } }, `Movimientos · ${monthLabel(mesSel)}`),
-        delMes.length === 0 ? h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Sin movimientos este mes.") : h("div", null,
-          (todos ? delMes : delMes.slice(0, 30)).map((m, i) => h("div", { key: i, style: { display: "grid", gridTemplateColumns: "64px minmax(0, 1fr) auto", gap: 10, alignItems: "center", fontSize: 13, padding: "7px 0", borderBottom: "1px solid #EDF1EF" } },
-            h("span", { style: { color: C_MUTED } }, fmtDMY(m.fecha)),
-            h("span", null, h("b", null, m.texto), h("div", { style: { fontSize: 11, color: C_MUTED } }, m.sub)),
-            h("span", { style: { textAlign: "right", whiteSpace: "nowrap" } }, h("b", { style: { color: m.cents < 0 ? C_BAD : C_GOOD } }, (m.cents < 0 ? "−" : "+") + eur(Math.abs(m.cents))), h("div", { style: { fontSize: 11, color: C_MUTED } }, "queda " + eur(m.saldo))))),
-          delMes.length > 30 && !todos && h("button", { type: "button", className: "axis-btn ghost", style: { marginTop: 10 }, onClick: () => setTodos(true) }, `Ver los ${delMes.length}`)))),
-    gastosEfectivoFuera.length > 0 && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, `Hay ${gastosEfectivoFuera.length} gasto(s) de Contabilidad marcados como «Efectivo» que no restan de la caja. Si salieron de la caja, apúntalos en la pestaña «Caja».`),
-    h("p", { style: { margin: 0, fontSize: 12, color: C_MUTED, lineHeight: 1.5 } }, "Banco = punto de partida + cobros que no son en efectivo (por fecha de cobro) − gastos de Contabilidad que no son en efectivo (por fecha de la factura). Efectivo = lo mismo que la Caja. Lo que no esté apuntado (impuestos, nóminas, comisiones, ingresos de efectivo en el banco…) no se cuenta: si no cuadra con el banco, apúntalo en «Gastos» o actualiza el punto de partida con el saldo real de hoy."));
+  return h("section", { style: box },
+    h("div", { style: { fontSize: 12, color: C_MUTED, textTransform: "uppercase", letterSpacing: ".06em", fontWeight: 600 } }, "En el banco ahora"),
+    h("div", { className: "axis-display", style: { fontSize: 34, fontWeight: 700, lineHeight: 1.15, color: ahora < 0 ? C_BAD : C_INK } }, ahora == null ? "–" : eur(ahora)),
+    h("div", { style: { fontSize: 13, color: C_MUTED } }, punto
+      ? `${eur(punto.cents)} que había el ${fmtDMY(punto.fecha)} + ${eur(entradas)} cobrados − ${eur(salidas)} de gastos`
+      : punto === null ? "Apunta abajo cuánto había en el banco y en qué fecha." : "Leyendo…"),
+    caja.rol === "admin" && h("details", { style: { marginTop: 12 } },
+      h("summary", { style: { cursor: "pointer", fontWeight: 600, fontSize: 14 } }, "Saldo inicial del banco"),
+      h("p", { style: { margin: "10px 0", fontSize: 13, color: C_MUTED } }, "Cuánto había en el banco en una fecha concreta. Desde ese día (incluido) se suman los cobros y se restan los gastos que no son en efectivo; lo anterior se ignora."),
+      h("form", { onSubmit: guardar, style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" } },
+        h("label", { style: lbl }, "Saldo en el banco (€)", h("input", { className: "axis-input", inputMode: "decimal", value: form.imp, onChange: (e) => setForm({ ...form, imp: e.target.value }) })),
+        h("label", { style: lbl }, "En la fecha", h("input", { type: "date", className: "axis-input", value: form.fecha, max: hoy, onChange: (e) => setForm({ ...form, fecha: e.target.value }) })),
+        h("button", { type: "submit", className: "axis-btn primary", disabled: busy }, busy ? "Guardando…" : "Guardar"))),
+    msg.t && h("div", { style: { marginTop: 8, fontSize: 13, color: msg.ok ? C_GOOD : C_BAD } }, msg.t));
 }
 
 function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
@@ -2739,6 +2633,7 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
     esGastos && h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Las facturas de la carpeta «Gastos» de Drive se apuntan solas al pulsar «Sincronizar ahora». ", irASync && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "3px 10px", fontSize: 12 }, onClick: irASync }, "Ir a Sincronización")),
     !conta.listo && h("div", { style: { ...box, background: "#FFF7ED", borderColor: "#F3D9B5", fontSize: 13 } }, "Para ver y apuntar los gastos, entra con tu usuario en la pesta\xF1a \xABCaja\xBB. Mientras tanto solo se ven los ingresos."),
     conta.error && h("div", { style: { ...box, color: C_BAD, fontSize: 13 } }, conta.error),
+    !esGastos && conta.listo && conta.cargado && h(SaldoBanco, { payments, gastos: conta.gastos, caja, box }),
     !esGastos && h("section", { style: box },
       h("div", { className: "ct-kpis", style: { marginBottom: 14 } },
         [["Ingresos cobrados", tot("ingresos"), C_INK, C_GOOD], ["Gastos", tot("gastos"), C_INK, C_BAD], ["Resultado", tot("resultado"), color(tot("resultado")), "#12211B"], ["IVA a pagar (rep. − sop.)", tot("ivaRep") - tot("ivaSop"), C_INK, "#D98E2B"]].map(([t, v, c, k]) => h("div", { key: t, className: "ct-kpi", style: { "--k": k } }, h("div", { className: "t" }, t, " \xB7 ", anio), h("div", { className: "v", style: { color: c } }, eurC(v))))),
@@ -3936,7 +3831,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), tab === "tesoreria" && React.createElement(TesoreriaTab, { payments, caja, irASync: () => setTab("sesiones") }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
 }
 // ---------- Ajustes › Equipo y salas: personas con su email (se guardan en Supabase) y salas
 const ROLES_EQUIPO = ["Entrenador personal", "Fisioterapeuta", "Nutricionista", "Entrenador personal / Fisio", "Recepción", "Otro"];
