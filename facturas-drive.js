@@ -24,6 +24,7 @@
     { re: /bnp\s*paribas/i, nombre: "BNP Paribas Lease Group", categoria: "Material y equipamiento", forma: "domiciliado", concepto: () => "Leasing ecógrafo (contrato A1D14537)" },
     { re: /cora\s*office|bureau\s*vall/i, nombre: "Cora Office S.L. (Bureau Vallée Castelldefels)", categoria: "Otros", forma: "tarjeta", concepto: () => "Material de oficina / impresiones" },
     { re: /global\s*gr[aà]fica/i, nombre: "Global Gràfica 2014 S.L.", categoria: "Marketing y publicidad", forma: "banco", concepto: () => "Material con estampación" },
+    { re: /mart[ií]\s*soler|nutrilab/i, nombre: "Martí Soler Cot", categoria: "Pagos a entrenadores", forma: "banco", concepto: (m) => "Servicios de nutrición prestados a Axis · " + m },
     { re: /marc\s*s[aá]nchez\s*rosa|^msr-/i, nombre: "Marc Sánchez Rosa", categoria: "Pagos a entrenadores", forma: "banco", concepto: () => "Servicios prestados a Axis" },
     { re: /erik\s*ord[oó][nñ]ez|^eob-/i, nombre: "Erik Ordóñez Benavides", categoria: "Pagos a entrenadores", forma: "banco", concepto: () => "Servicios prestados a Axis" }
   ];
@@ -95,6 +96,19 @@
     return MESES_ES[+m - 1] + " " + y;
   }
 
+  function aMesDeCarpeta(fila, carpeta) {
+    const mc = MESES_ES.indexOf(sinAcentos(carpeta || "").toLowerCase().trim());
+    if (mc < 0) return;
+    const [y, m, d] = fila.fecha.split("-").map(Number);
+    if (m - 1 !== (mc + 1) % 12 || d > 10) return;
+    const anio = mc === 11 ? y - 1 : y;
+    const fin = `${anio}-${String(mc + 1).padStart(2, "0")}-${new Date(Date.UTC(anio, mc + 1, 0)).getUTCDate()}`;
+    const es = (iso) => iso.split("-").reverse().join("/");
+    fila.notas = [`Factura fechada el ${es(fila.fecha)}; apuntada en ${MESES_ES[mc]} por su carpeta.`, fila.notas].filter(Boolean).join(" ");
+    fila.concepto = fila.concepto.replace(" · " + MESES_ES[m - 1], " · " + MESES_ES[mc]);
+    fila.fecha = fin;
+  }
+
   // ---------- Lectura de una factura ----------
   // texto: contenido del PDF (una línea por renglón). nombre: nombre del archivo.
   function parseFactura(texto, nombre, opciones) {
@@ -111,8 +125,9 @@
     let proveedor = prov ? prov.nombre : "";
     if (!proveedor) {
       const lineas = t.split("\n").map((l) => l.trim()).filter(Boolean);
-      const l = lineas.find((x) => /\b(S\.?\s?L\.?U?|S\.?\s?A\.?|INC\.?|LTD\.?|GMBH|LLC|CONSULTORS|SOCIEDAD)\b/i.test(x) && !/athlete\s*loop/i.test(x) && !x.includes(MI_CIF));
+      const l = lineas.find((x) => /\b(S\.?\s?L\.?U?|S\.?\s?A\.?|INC\.?|LTD\.?|GMBH|LLC|CONSULTORS|SOCIEDAD)\b/i.test(x) && !/ath?lete\s*loop/i.test(x) && !x.includes(MI_CIF));
       if (l) proveedor = l.replace(/\s+[A-Z]-?\s?\d{8}.*$/, "").replace(/\s+-\s+.*$/, "").replace(/(Inc\.?).*$/i, "$1").replace(/\s{2,}.*/, "").trim();
+      if (proveedor.replace(/\b(S\.?\s?L\.?U?|S\.?\s?A\.?)(?![a-z])/gi, "").replace(/[^a-zà-ÿ]/gi, "").length < 3) proveedor = "";
       if (!proveedor) { proveedor = "Sin identificar"; avisos.push("proveedor"); }
     }
 
@@ -145,6 +160,18 @@
       const k = m ? numero(m[1]) : NaN;
       total = isFinite(k) && k > 0 ? k : (todos.length ? Math.max(...todos) : null);
       if (total == null) avisos.push("importe"); else { baseImp = total; tasa = 0; }
+    }
+
+    // Factura con IRPF y sin IVA (p. ej. nutrición): el gasto es lo que se transfiere MÁS la retención.
+    // Se comprueba que la retención cuadre con el porcentaje, así no depende del orden del texto del PDF.
+    let irpfSimple = null;
+    const mRet = c.match(/irpf\(?(\d{1,2})%\)?:?-?€?(\d[\d.]*,\d{1,2})/), mPagar = c.match(/totalapagar:?€?(\d[\d.]*,\d{1,2})/);
+    if (mRet && mPagar && !mExenta && !mSujeta) {
+      const ret = numero(mRet[2]), pagar = numero(mPagar[1]), bruto = Math.round((ret + pagar) * 100) / 100;
+      if (Math.abs(bruto * Number(mRet[1]) / 100 - ret) < 0.05) {
+        total = baseImp = bruto; tasa = 0;
+        irpfSimple = { tasa: mRet[1], ret, pagar };
+      }
     }
 
     // Moneda
@@ -199,6 +226,12 @@
     };
     if (esCoach && mIrpf) notas.push(`Retención IRPF ${mIrpf[1]} %: ${numero(mIrpf[2]).toFixed(2).replace(".", ",")} € (Axis la ingresa en el modelo 111).` + transferencia(numero(mIrpf[2])));
 
+    if (irpfSimple) {
+      const es = (v) => v.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      notas.push(`Retención IRPF ${irpfSimple.tasa} %: ${es(irpfSimple.ret)} € (Axis la ingresa en el modelo 111). Transferencia: ${es(irpfSimple.pagar)} €.`);
+      if (!prov) categoria = "Pagos a entrenadores";
+    }
+
     // Filas (una por tipo de IVA)
     const filas = [];
     const comun = { fecha: iso || null, proveedor, categoria, forma_pago: forma, factura: numeroFactura };
@@ -228,6 +261,7 @@
       filas.push({ ...comun, concepto: "REVISAR: " + base, base_cents: 0, iva_rate: 0, iva_cents: 0, total_cents: 0, notas: "No he podido leer el importe de esta factura: complétala a mano.", fecha: iso || fallbackFecha || new Date().toISOString().slice(0, 10) });
     }
     for (const f of filas) { if (!f.fecha) f.fecha = fallbackFecha || new Date().toISOString().slice(0, 10); if (!CATEGORIAS.includes(f.categoria)) f.categoria = "Otros"; }
+    for (const f of filas) if (f.categoria === "Pagos a entrenadores") aMesDeCarpeta(f, opciones.carpeta);
     return { filas, avisos, moneda };
   }
 
@@ -354,16 +388,16 @@
   // Recorre Drive › facturas › Mes y devuelve los archivos de todas las carpetas «Gastos».
   async function archivosDeGastos() {
     const resultado = [];
-    const cola = [{ id: RAIZ_FACTURAS, enGastos: false, nivel: 0 }];
+    const cola = [{ id: RAIZ_FACTURAS, enGastos: false, nivel: 0, carpeta: "" }];
     while (cola.length) {
-      const { id, enGastos, nivel } = cola.shift();
+      const { id, enGastos, nivel, carpeta } = cola.shift();
       const hijos = await listar(`'${id}' in parents and trashed = false`);
       for (const f of hijos) {
         if (esCarpeta(f)) {
           const n = normaliza(f.name);
           if (n === "ingresos" || nivel > 5) continue;
-          cola.push({ id: f.id, enGastos: enGastos || n === "gastos", nivel: nivel + 1 });
-        } else if (enGastos) resultado.push(f);
+          cola.push({ id: f.id, enGastos: enGastos || n === "gastos", nivel: nivel + 1, carpeta: carpeta || n });
+        } else if (enGastos) resultado.push({ ...f, carpeta });
       }
     }
     return resultado;
@@ -515,7 +549,7 @@
         if (/pdf/.test(f.mimeType)) {
           const buf = await drive("files/" + f.id, { alt: "media" }, true);
           const texto = await textoPdf(buf);
-          if (texto.replace(/\s/g, "").length > 20) { textoOk = true; filas = parseFactura(texto, f.name, { fechaArchivo: (f.createdTime || "").slice(0, 10) }).filas; }
+          if (texto.replace(/\s/g, "").length > 20) { textoOk = true; filas = parseFactura(texto, f.name, { fechaArchivo: (f.createdTime || "").slice(0, 10), carpeta: f.carpeta }).filas; }
         }
       } catch (e) {
         if (String(e.message) === "DRIVE_API_APAGADA") throw e;
