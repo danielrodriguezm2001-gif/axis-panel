@@ -1720,6 +1720,7 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
 // Menú lateral: grupos y sus apartados (subpestañas).
 const GRUPOS_NAV = [
   { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
+  { id: "kpis", label: "KPIs", ico: "kpis", items: [["kpis", "KPIs"]] },
   { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"]] },
   { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["conta", "Resultado e IVA"], ["gastos", "Gastos"], ["gestoria", "Facturaci\xF3n"]] },
   { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
@@ -1730,6 +1731,7 @@ const GRUPOS_NAV = [
 const ICONOS_NAV = {
   agenda: [["rect", { x: 3, y: 4.5, width: 18, height: 16.5, rx: 2.5 }], ["path", { d: "M3 9.5h18M8 2.5v4M16 2.5v4" }]],
   economico: [["path", { d: "M3 20.5h18M6.5 17V11M11.5 17V6.5M16.5 17v-8" }]],
+  kpis: [["path", { d: "M3 17l5.5-6 4 3.5L21 6" }], ["path", { d: "M15 6h6v6" }]],
   contabilidad: [["path", { d: "M6 3h9l4 4v14H6z" }], ["path", { d: "M14.5 3v4.5H19M9 12h7M9 16h7" }]],
   equipo: [["circle", { cx: 9, cy: 8, r: 3.5 }], ["path", { d: "M2.5 20a6.5 6.5 0 0 1 13 0" }], ["circle", { cx: 17, cy: 9, r: 2.5 }], ["path", { d: "M16.5 14.6A5 5 0 0 1 21.5 20" }]],
   gestion: [["rect", { x: 5, y: 4, width: 14, height: 17, rx: 2 }], ["rect", { x: 9, y: 2.5, width: 6, height: 3.5, rx: 1 }], ["path", { d: "M9 11h6M9 15h6" }]],
@@ -2149,6 +2151,160 @@ function GestoriaTab({ payments, caja, irASync }) {
           h("td", { style: td }, f.archivo_url && h("a", { href: f.archivo_url, target: "_blank", rel: "noopener", style: { fontSize: 12.5, color: "#2563EB", textDecoration: "none", fontWeight: 600 } }, "Abrir ↗"))))))));
 }
 
+// ---------- KPIs: el mes elegido en tarjetas y, al pulsar una, su evolución mes a mes
+const KPI_DEF = [
+  { id: "fact", t: "Facturación total", f: "eur", d: "Todo lo cobrado en el mes (con IVA).", c: "#2E7D4F" },
+  { id: "ticket", t: "Ticket medio", f: "eur", d: "Facturación ÷ clientes que han pagado en el mes.", c: "#2F6F6D" },
+  { id: "activos", t: "Clientes activos", f: "n", d: "Clientes con al menos una sesión hecha en el mes.", c: "#2563EB" },
+  { id: "churn", t: "Churn rate", f: "pct", d: "De los activos del mes anterior, cuántos no han venido en este. Se calcula con el mes cerrado.", c: "#B23A3A", menosEsMejor: true },
+  { id: "altas", t: "Clientes nuevos", f: "n", d: "Clientes que hacen su primera sesión en el mes.", c: "#7C3AED" },
+  { id: "arpu", t: "Ingreso por cliente activo", f: "eur", d: "Facturación ÷ clientes activos.", c: "#0891B2" },
+  { id: "sesiones", t: "Sesiones impartidas", f: "n", d: "Sesiones hechas con al menos un cliente.", c: "#D97706" },
+  { id: "frecuencia", t: "Frecuencia", f: "dec", d: "Asistencias ÷ clientes activos: veces que viene cada cliente al mes.", c: "#CA8A04" },
+  { id: "ocupacion", t: "Ocupación de grupos", f: "pct", d: "Plazas ocupadas ÷ plazas ofertadas en las clases de grupo.", c: "#16A34A" },
+  { id: "pendiente", t: "Pendiente de cobro", f: "eur", d: "Cobros del mes ya vencidos que siguen sin pagar.", c: "#E09B2D", menosEsMejor: true },
+  { id: "resultado", t: "Resultado", f: "eur", d: "Facturación − gastos apuntados en Contabilidad (necesita la sesión de la Caja).", c: "#12211B" }
+];
+function kpiFmt(v, f) {
+  if (v == null || !isFinite(v)) return "–";
+  if (f === "eur") return v.toLocaleString("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+  if (f === "pct") return `${(v * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 })} %`;
+  if (f === "dec") return v.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return Math.round(v).toLocaleString("es-ES");
+}
+function KpisTab({ payments, sessions, caja, nowMin }) {
+  const h = React.createElement;
+  const conta = useContaGastos(caja);
+  const hoy = todayISO();
+  const mesHoy = hoy.slice(0, 7);
+  const [mes, setMes] = useState(mesHoy);
+  const [kpi, setKpi] = useState("fact");
+  const mueve = (ym, n) => {
+    const [y, m] = ym.split("-").map(Number);
+    const d = new Date(y, m - 1 + n, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  };
+  const datos = useMemo(() => {
+    const hechas = sessions.filter((s) => s.date && isDone(s, hoy, nowMin));
+    const nombres = (s) => String(s.client || "").split(",").map((x) => normName(x)).filter(Boolean);
+    const primera = {};
+    const porMes = {};
+    for (const s of hechas) {
+      const ym = s.date.slice(0, 7);
+      (porMes[ym] = porMes[ym] || []).push(s);
+      for (const n of nombres(s)) if (!primera[n] || s.date < primera[n]) primera[n] = s.date;
+    }
+    const pagosMes = {};
+    for (const p of payments) {
+      if (!(p.amt > 0) || !p.d) continue;
+      (pagosMes[p.d.slice(0, 7)] = pagosMes[p.d.slice(0, 7)] || []).push(p);
+    }
+    const todos = [...Object.keys(porMes), ...Object.keys(pagosMes).filter((k) => pagosMes[k].some((p) => p.st === "fin"))].filter((k) => k <= mesHoy).sort();
+    const inicio = todos[0] || mesHoy;
+    // Métricas de un mes; «hasta» limita al día del mes (para comparar el mes en curso en igualdad).
+    const calcula = (ym, hasta) => {
+      const dentro = (d) => !hasta || Number(d.slice(8, 10)) <= hasta;
+      const ses = (porMes[ym] || []).filter((s) => dentro(s.date));
+      const activos = new Set();
+      let asistencias = 0, sesiones = 0, plazas = 0, ocupadas = 0;
+      for (const s of ses) {
+        const ns = nombres(s);
+        ns.forEach((n) => activos.add(n));
+        asistencias += ns.length;
+        if (ns.length) sesiones += 1;
+        if (s.capacity > 1) { plazas += s.capacity; ocupadas += Math.min(s.capacity, Math.max(s.booked || 0, ns.length)); }
+      }
+      const pg = (pagosMes[ym] || []).filter((p) => dentro(p.d));
+      const cobrados = pg.filter((p) => p.st === "fin");
+      const fact = cobrados.reduce((a, p) => a + p.amt, 0);
+      const pagadores = new Set(cobrados.map((p) => normName(p.cl)).filter(Boolean));
+      const pendiente = pg.filter((p) => p.st === "pen" && p.d <= hoy).reduce((a, p) => a + p.amt, 0);
+      let churn = null;
+      const ant = mueve(ym, -1);
+      if (ym < mesHoy && ant >= inicio && porMes[ant]) {
+        const antes = new Set(porMes[ant].flatMap(nombres));
+        if (antes.size) churn = [...antes].filter((n) => !activos.has(n)).length / antes.size;
+      }
+      const altas = ym === inicio ? null : [...activos].filter((n) => primera[n] && primera[n].slice(0, 7) === ym).length;
+      let gastos = null;
+      if (conta.cargado) {
+        gastos = conta.gastos.filter((g) => g.fecha.startsWith(ym) && dentro(g.fecha)).reduce((a, g) => a + g.total_cents / 100, 0)
+          + conta.cajaGastos.filter((g) => g.fecha.startsWith(ym) && dentro(g.fecha) && (!g.estado || g.estado === "pagado")).reduce((a, g) => a + g.total_cents / 100, 0);
+      }
+      return {
+        fact, ticket: pagadores.size ? fact / pagadores.size : null, activos: activos.size, churn, altas,
+        arpu: activos.size ? fact / activos.size : null, sesiones, frecuencia: activos.size ? asistencias / activos.size : null,
+        ocupacion: plazas ? ocupadas / plazas : null, pendiente, resultado: gastos == null ? null : fact - gastos,
+        pagadores: pagadores.size, cobros: cobrados.length
+      };
+    };
+    const meses = [];
+    for (let ym = inicio; ym <= mesHoy; ym = mueve(ym, 1)) meses.push(ym);
+    const serie = {};
+    for (const ym of meses) serie[ym] = calcula(ym);
+    return { meses: meses.slice(-12), serie, calcula, inicio };
+  }, [payments, sessions, nowMin, conta.cargado, conta.gastos, conta.cajaGastos]);
+
+  const enCurso = mes === mesHoy;
+  const actual = datos.serie[mes] || datos.calcula(mes);
+  const anterior = mueve(mes, -1);
+  const comparado = anterior >= datos.inicio ? datos.calcula(anterior, enCurso ? Number(hoy.slice(8, 10)) : null) : null;
+  const def = KPI_DEF.find((k) => k.id === kpi) || KPI_DEF[0];
+  const corto = (ym) => `${MESES_C[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
+
+  const delta = (k) => {
+    const a = actual[k.id], b = comparado ? comparado[k.id] : null;
+    if (a == null || b == null) return h("span", { className: "kp-delta" }, k.id === "churn" && enCurso ? "al cerrar el mes" : "sin comparación");
+    const dif = a - b;
+    if (Math.abs(dif) < 1e-9) return h("span", { className: "kp-delta" }, "= igual");
+    const bueno = k.menosEsMejor ? dif < 0 : dif > 0;
+    const txt = k.f === "pct" ? `${Math.abs(dif * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 })} pts` : b ? `${Math.round(Math.abs(dif / Math.abs(b)) * 100)} %` : kpiFmt(Math.abs(dif), k.f);
+    return h("span", { className: "kp-delta " + (bueno ? "bien" : "mal") }, `${dif > 0 ? "▲" : "▼"} ${txt}`);
+  };
+  const mini = (k) => {
+    const vals = datos.meses.slice(-6).map((m) => datos.serie[m][k.id]);
+    const max = Math.max(...vals.map((v) => v == null ? 0 : Math.abs(v)), 1e-9);
+    return h("div", { className: "kp-mini", "aria-hidden": "true" }, vals.map((v, i) => h("i", { key: i, style: { height: `${v == null ? 6 : Math.max(8, Math.abs(v) / max * 100)}%`, background: v == null ? "#E3E9E6" : k.c, opacity: i === vals.length - 1 ? 1 : 0.35 } })));
+  };
+
+  // Gráfica de evolución del KPI elegido
+  const grafica = (() => {
+    const W = 780, H = 250, izq = 10, der = 10, arriba = 28, abajo = 28;
+    const vals = datos.meses.map((m) => datos.serie[m][def.id]);
+    const max = Math.max(...vals.map((v) => v == null ? 0 : v), 0), min = Math.min(...vals.map((v) => v == null ? 0 : v), 0);
+    const rango = max - min || 1;
+    const y = (v) => arriba + (max - v) / rango * (H - arriba - abajo);
+    const paso = (W - izq - der) / Math.max(datos.meses.length, 1), bw = Math.min(46, paso * 0.56);
+    return h("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": `Evolución de ${def.t}`, style: { display: "block", maxHeight: 300 } },
+      h("line", { x1: izq, x2: W - der, y1: y(0), y2: y(0), stroke: "#C9D6CF" }),
+      datos.meses.map((m, i) => {
+        const v = vals[i], cx = izq + paso * i + paso / 2, sel = m === mes;
+        const alto = v == null ? 0 : Math.abs(y(v) - y(0));
+        return h("g", { key: m, style: { cursor: "pointer" }, onClick: () => setMes(m) },
+          h("title", null, `${monthLabel(m)}: ${kpiFmt(v, def.f)}`),
+          h("rect", { x: cx - paso / 2 + 2, y: 4, width: paso - 4, height: H - 8, rx: 10, fill: sel ? "#E3F0EF" : "transparent" }),
+          v != null && h("rect", { x: cx - bw / 2, y: v >= 0 ? y(v) : y(0), width: bw, height: Math.max(alto, v === 0 ? 0 : 2), rx: 6, fill: v < 0 ? C_BAD : def.c, opacity: sel ? 1 : m === mesHoy ? 0.35 : 0.6 }),
+          h("text", { x: cx, y: v != null && v < 0 ? y(0) - 6 : (v == null ? y(0) : y(v)) - 7, textAnchor: "middle", fontSize: 11.5, fontWeight: sel ? 800 : 600, fill: sel ? C_INK : C_MUTED }, kpiFmt(v, def.f)),
+          h("text", { x: cx, y: H - 9, textAnchor: "middle", fontSize: 11.5, fontWeight: sel ? 700 : 500, fill: sel ? "#2F6F6D" : C_MUTED }, corto(m) + (m === mesHoy ? "*" : "")));
+      }));
+  })();
+
+  return h("div", { className: "ct-page" },
+    h("div", { className: "ct-bar" },
+      h("div", { className: "ct-year" },
+        h("button", { onClick: () => mes > datos.inicio && setMes(mueve(mes, -1)), "aria-label": "Mes anterior" }, "←"),
+        h("b", { className: "axis-display", style: { minWidth: 170, textAlign: "center", textTransform: "capitalize" } }, monthLabel(mes)),
+        h("button", { onClick: () => mes < mesHoy && setMes(mueve(mes, 1)), "aria-label": "Mes siguiente" }, "→")),
+      enCurso && h("span", { className: "ct-chip warn" }, `Mes en curso: datos hasta hoy, comparados con los mismos días de ${monthLabel(anterior).split(" ")[0].toLowerCase()}`)),
+    h("div", { className: "kp-grid" }, KPI_DEF.map((k) => h("button", { key: k.id, type: "button", className: "kp-card" + (kpi === k.id ? " on" : ""), style: { "--k": k.c }, "aria-pressed": kpi === k.id, title: k.d, onClick: () => setKpi(k.id) },
+      h("span", { className: "kp-t" }, k.t),
+      h("span", { className: "kp-v" }, kpiFmt(actual[k.id], k.f)),
+      h("span", { className: "kp-pie" }, delta(k), mini(k))))),
+    h("section", { className: "ct-card" },
+      h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, `Evolución · ${def.t}`), h("small", null, def.d)),
+      grafica,
+      h("p", { className: "ct-note" }, `* Mes en curso. Datos desde ${monthLabel(datos.inicio).toLowerCase()}, que es desde cuando hay sincronización de AimHarder; los primeros meses pueden salir bajos o con muchos «nuevos». Pulsa una barra para ver ese mes en las tarjetas.`)));
+}
 function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
   const h = React.createElement;
   const conta = useContaGastos(caja);
@@ -3345,6 +3501,22 @@ function AxisPanel() {
     .axis-synctoast { position:fixed; top:16px; right:18px; z-index:50; display:flex; gap:12px; align-items:center; background:#fff; border:1px solid #F3D9B5; border-left:4px solid #E09B2D; border-radius:12px; padding:10px 14px; box-shadow:0 6px 20px rgba(18,33,27,.14); cursor:pointer; font:500 13px 'Barlow',sans-serif; color:#12211B; }
     .axis-synctoast span { color:#2F6F6D; font-weight:600; }
     @media (prefers-reduced-motion: reduce) { .axis-syncbadge { animation:none; } }
+    /* ===== KPIs ===== */
+    .kp-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px; }
+    .kp-card { text-align:left; background:#fff; border:1px solid var(--line); border-radius:16px; padding:15px 17px 13px; display:grid; gap:6px; cursor:pointer; position:relative; overflow:hidden; font-family:'Barlow',sans-serif; color:var(--ink); box-shadow:0 1px 2px rgba(18,33,27,.04); transition:border-color .12s, box-shadow .12s; }
+    .kp-card::before { content:""; position:absolute; left:0; right:0; top:0; height:4px; background:var(--k); opacity:.55; }
+    .kp-card:hover { border-color:var(--k); }
+    .kp-card.on { border-color:var(--k); box-shadow:0 0 0 2px var(--k); }
+    .kp-card.on::before { opacity:1; }
+    .kp-t { font-size:11.5px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+    .kp-v { font:700 32px/1.1 'Barlow Condensed','Barlow',sans-serif; }
+    .kp-pie { display:flex; justify-content:space-between; align-items:flex-end; gap:8px; min-height:26px; }
+    .kp-delta { font-size:12.5px; font-weight:600; color:var(--muted); }
+    .kp-delta.bien { color:#2E7D4F; }
+    .kp-delta.mal { color:#B23A3A; }
+    .kp-mini { display:flex; align-items:flex-end; gap:3px; height:26px; flex:none; }
+    .kp-mini i { display:block; width:6px; border-radius:2px; }
+    @media (max-width: 900px) { .kp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .kp-v { font-size:26px; } .kp-mini { display:none; } }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
     .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
     .axis-subitem { text-align:left; border:none; background:transparent; padding:8px 10px; border-radius:8px; font:500 14px 'Barlow',sans-serif; color:rgba(255,255,255,.6); cursor:pointer; }
@@ -3498,7 +3670,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
 }
 // ---------- Ajustes › Equipo y salas: personas con su email (se guardan en Supabase) y salas
 const ROLES_EQUIPO = ["Entrenador personal", "Fisioterapeuta", "Nutricionista", "Entrenador personal / Fisio", "Recepción", "Otro"];
