@@ -2159,6 +2159,7 @@ const KPI_DEF = [
   { id: "churn", t: "Churn rate", f: "pct", d: "De los activos del mes anterior, cuántos no han venido en este. Se calcula con el mes cerrado.", c: "#B23A3A", menosEsMejor: true },
   { id: "altas", t: "Clientes nuevos", f: "n", d: "Clientes que hacen su primera sesión en el mes.", c: "#7C3AED" },
   { id: "arpu", t: "Ingreso por cliente activo", f: "eur", d: "Facturación ÷ clientes activos.", c: "#0891B2" },
+  { id: "ltv", t: "LTV", f: "eur", d: "Valor de vida de un cliente: ingreso mensual por cliente activo ÷ churn (media de los 3 últimos meses cerrados).", c: "#BE185D" },
   { id: "sesiones", t: "Sesiones impartidas", f: "n", d: "Sesiones hechas con al menos un cliente.", c: "#D97706" },
   { id: "frecuencia", t: "Frecuencia", f: "dec", d: "Asistencias ÷ clientes activos: veces que viene cada cliente al mes.", c: "#CA8A04" },
   { id: "ocupacion", t: "Ocupación de grupos", f: "pct", d: "Plazas ocupadas ÷ plazas ofertadas en las clases de grupo.", c: "#16A34A" },
@@ -2220,10 +2221,11 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
       const fact = cobrados.reduce((a, p) => a + p.amt, 0);
       const pagadores = new Set(cobrados.map((p) => normName(p.cl)).filter(Boolean));
       const pendiente = pg.filter((p) => p.st === "pen" && p.d <= hoy).reduce((a, p) => a + p.amt, 0);
-      let churn = null;
+      let churn = null, baseChurn = 0;
       const ant = mueve(ym, -1);
       if (ym < mesHoy && ant >= inicio && porMes[ant]) {
         const antes = new Set(porMes[ant].flatMap(nombres));
+        baseChurn = antes.size;
         if (antes.size) churn = [...antes].filter((n) => !activos.has(n)).length / antes.size;
       }
       const altas = ym === inicio ? null : [...activos].filter((n) => primera[n] && primera[n].slice(0, 7) === ym).length;
@@ -2233,7 +2235,7 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
           + conta.cajaGastos.filter((g) => g.fecha.startsWith(ym) && dentro(g.fecha) && (!g.estado || g.estado === "pagado")).reduce((a, g) => a + g.total_cents / 100, 0);
       }
       return {
-        fact, ticket: pagadores.size ? fact / pagadores.size : null, activos: activos.size, churn, altas,
+        fact, ticket: pagadores.size ? fact / pagadores.size : null, activos: activos.size, churn, baseChurn, altas,
         arpu: activos.size ? fact / activos.size : null, sesiones, frecuencia: activos.size ? asistencias / activos.size : null,
         ocupacion: plazas ? ocupadas / plazas : null, pendiente, resultado: gastos == null ? null : fact - gastos,
         pagadores: pagadores.size, cobros: cobrados.length
@@ -2243,6 +2245,15 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
     for (let ym = inicio; ym <= mesHoy; ym = mueve(ym, 1)) meses.push(ym);
     const serie = {};
     for (const ym of meses) serie[ym] = calcula(ym);
+    // LTV = ingreso mensual por cliente activo ÷ churn, con los 3 últimos meses cerrados que tengan una base
+    // suficiente (al menos 15 activos el mes anterior; los primeros meses de datos falsearían la cifra).
+    for (const ym of meses) {
+      const ventana = meses.filter((m) => m <= ym && m < mesHoy && serie[m].churn != null && serie[m].baseChurn >= 15 && serie[m].arpu != null).slice(-3);
+      const media = (k) => ventana.reduce((a, m) => a + serie[m][k], 0) / ventana.length;
+      const churnMedio = ventana.length ? media("churn") : 0;
+      serie[ym].ltv = churnMedio > 0 ? media("arpu") / churnMedio : null;
+      serie[ym].vida = churnMedio > 0 ? 1 / churnMedio : null;
+    }
     return { meses: meses.slice(-12), serie, calcula, inicio };
   }, [payments, sessions, nowMin, conta.cargado, conta.gastos, conta.cajaGastos]);
 
@@ -2254,7 +2265,7 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
   const corto = (ym) => `${MESES_C[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
 
   const delta = (k) => {
-    const a = actual[k.id], b = comparado ? comparado[k.id] : null;
+    const a = actual[k.id], b = k.id === "ltv" ? (datos.serie[anterior] || {}).ltv : comparado ? comparado[k.id] : null;
     if (a == null || b == null) return h("span", { className: "kp-delta" }, k.id === "churn" && enCurso ? "al cerrar el mes" : "sin comparación");
     const dif = a - b;
     if (Math.abs(dif) < 1e-9) return h("span", { className: "kp-delta" }, "= igual");
@@ -2323,7 +2334,8 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
     return h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 6 } },
       h("span", { className: "ct-chip" }, h("i", { style: { display: "inline-block", width: 9, height: 9, borderRadius: 3, background: def.c, marginRight: 6 } }), def.t),
       h("span", { className: "ct-chip" }, `Media mensual: ${kpiFmt(media, def.f)}`),
-      h("span", { className: "ct-chip ok" }, `Mejor mes: ${corto(mejor)} · ${kpiFmt(datos.serie[mejor][def.id], def.f)}`));
+      h("span", { className: "ct-chip ok" }, `Mejor mes: ${corto(mejor)} · ${kpiFmt(datos.serie[mejor][def.id], def.f)}`),
+      def.id === "ltv" && actual.vida != null && h("span", { className: "ct-chip" }, `Un cliente dura de media ${kpiFmt(actual.vida, "dec")} meses`));
   })();
 
   return h("div", { className: "ct-page" },
