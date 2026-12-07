@@ -136,7 +136,8 @@
       const bs = numero(mSujeta[2]), be = numero(mExenta[1]), r = +mSujeta[1];
       lineasIva = [{ tasa: r, base: bs }, { tasa: 0, base: be }];
     }
-    if (mejor && !esExenta) { total = mejor.total; baseImp = mejor.base; tasa = mejor.tasa; }
+    if (mExenta && !mSujeta && isFinite(numero(mExenta[1]))) { total = baseImp = numero(mExenta[1]); tasa = 0; }
+    else if (mejor && !esExenta) { total = mejor.total; baseImp = mejor.base; tasa = mejor.tasa; }
     else if (mejor && esExenta && /iva\s*\(?\d+\s*%?\)?/i.test(t) && !prov) { total = mejor.total; baseImp = mejor.base; tasa = mejor.tasa; }
     if (total == null && !lineasIva) {
       // Sin IVA: total = importe tras «total/amount due» o el mayor
@@ -215,7 +216,7 @@
     }
     if (lineasIva) filas.slice(1).forEach((f) => { f.notas = f.notas.replace(/\s*Retención IRPF.*$/, ""); });
     for (const f of filas) {
-      if (esCoach && !lineasIva && mIrpf) f.concepto = "Servicios prestados a Axis · " + (mes.split(" ")[0] || "");
+      if (esCoach && !lineasIva && mIrpf) f.concepto = (mExenta && /fisioterapia/i.test(t) ? "Servicios de fisioterapia prestados a Axis · " : "Servicios prestados a Axis · ") + (mes.split(" ")[0] || "");
       if (avisos.length) { f.notas = ("REVISAR: falta " + avisos.join(", ") + ". " + f.notas).trim(); }
     }
     if (!filas.length) {
@@ -384,6 +385,40 @@
   const idDeUrl = (u) => { const m = String(u || "").match(/\/d\/([^/?#]+)/); return m ? m[1] : null; };
 
   // ---------- Sincronización ----------
+  // Pone la tabla al día con lo que ha cambiado en Drive, solo en filas que vinieron de Drive:
+  //  · archivo en la papelera  → se quitan sus filas.
+  //  · archivo cambiado después de apuntarlo (versión nueva) → se vuelve a leer y sustituye a las filas.
+  // Si un archivo no aparece pero tampoco consta en la papelera (movido, o esta cuenta no lo ve), no se toca nada.
+  async function cambiosEnDrive(archivos, filas) {
+    const porId = new Map(archivos.map((f) => [f.id, f]));
+    const grupos = new Map();
+    for (const g of filas) {
+      const id = idDeUrl(g.archivo_url);
+      if (id && /drive/i.test(g.creado_por || "")) (grupos.get(id) || grupos.set(id, []).get(id)).push(g);
+    }
+    const quitar = [], cambiados = new Map();
+    for (const [id, suyas] of grupos) {
+      const f = porId.get(id);
+      if (f) {
+        const apuntado = Math.max(...suyas.map((g) => Date.parse(g.updated_at || g.created_at) || 0));
+        if (apuntado && Date.parse(f.modifiedTime) > apuntado + 60000) cambiados.set(id, suyas);
+        continue;
+      }
+      try {
+        const meta = await drive("files/" + id, { fields: "trashed" });
+        if (meta.trashed) quitar.push(...suyas);
+      } catch (e) {
+        if (!/^Drive 404/.test(String(e.message))) throw e;
+      }
+    }
+    return { quitar, cambiados };
+  }
+  async function borrarFilas(sb, tabla, filas) {
+    if (!filas.length) return;
+    const r = await sb.from(tabla).delete().in("id", filas.map((g) => g.id)).select("id");
+    if (r.error) throw new Error("No se han podido quitar las filas antiguas: " + r.error.message);
+  }
+
   // opciones: { sb, usuario, interactivo, onEstado }
   async function sincronizar(opciones) {
     const { sb, usuario, interactivo } = opciones;
@@ -405,10 +440,13 @@
   async function sincronizarIngresos(sb, usuario, estado) {
     estado("Buscando facturas emitidas en Drive…");
     const archivos = await archivosDeIngresos();
-    const ex = await sb.from("conta_facturas_emitidas").select("archivo_url,numero");
+    const ex = await sb.from("conta_facturas_emitidas").select("id,archivo_url,numero,cliente,total_cents,creado_por,created_at");
     if (ex.error) throw new Error("No se han podido leer las facturas emitidas: " + ex.error.message);
-    const ya = new Set(ex.data.map((g) => idDeUrl(g.archivo_url)).filter(Boolean));
-    const numeros = new Set(ex.data.filter((g) => g.numero).map((g) => normaliza(g.numero)));
+    const { quitar, cambiados } = await cambiosEnDrive(archivos, ex.data);
+    await borrarFilas(sb, "conta_facturas_emitidas", quitar);
+    const quedan = ex.data.filter((g) => !quitar.includes(g));
+    const ya = new Set(quedan.map((g) => idDeUrl(g.archivo_url)).filter((id) => id && !cambiados.has(id)));
+    const numeros = new Set(quedan.filter((g) => g.numero && !cambiados.has(idDeUrl(g.archivo_url))).map((g) => normaliza(g.numero)));
     const nuevos = archivos.filter((f) => !ya.has(f.id) && /pdf|image\//.test(f.mimeType));
     const insertar = [], nuevas = [], revisar = [];
     let n = 0;
@@ -429,6 +467,10 @@
       } catch (e) {
         if (String(e.message) === "DRIVE_API_APAGADA") throw e;
       }
+      if (cambiados.has(f.id)) {
+        if (!fila) continue; // no se puede leer la versión nueva: se deja lo que había
+        await borrarFilas(sb, "conta_facturas_emitidas", cambiados.get(f.id));
+      }
       if (!fila) fila = { fecha: (f.createdTime || "").slice(0, 10), numero: "", cliente: "REVISAR: " + f.name, base_cents: 0, iva_cents: 0, total_cents: 0, notas: "REVISAR: es una foto o un PDF sin texto, no se ha podido leer el importe." };
       if (fila.numero && numeros.has(normaliza(fila.numero)) && !/REVISAR/.test(fila.notas)) continue; // misma factura ya apuntada
       if (fila.numero) numeros.add(normaliza(fila.numero));
@@ -440,18 +482,22 @@
       const r = await sb.rpc("conta_importar_facturas_emitidas", { filas: insertar });
       if (r.error) throw new Error("No se han podido guardar las facturas emitidas: " + r.error.message);
     }
-    return { revisados: archivos.length, nuevas, revisar };
+    return { revisados: archivos.length, nuevas, revisar, quitadas: quitar.map((g) => ({ proveedor: g.numero || g.cliente, total_cents: g.total_cents })) };
   }
 
   async function sincronizarGastos(sb, usuario, estado) {
     estado("Buscando facturas en Drive…");
     const archivos = await archivosDeGastos();
-    const ex = await sb.from("conta_gastos").select("archivo_url,factura,proveedor");
+    const ex = await sb.from("conta_gastos").select("id,archivo_url,factura,proveedor,concepto,total_cents,creado_por,created_at,updated_at");
     if (ex.error) throw new Error("No se han podido leer los gastos: " + ex.error.message);
-    const ya = new Set(ex.data.map((g) => idDeUrl(g.archivo_url)).filter(Boolean));
-    const claves = new Set(ex.data.filter((g) => g.factura).map((g) => normaliza(g.proveedor) + "|" + normaliza(g.factura)));
+    const { quitar, cambiados } = await cambiosEnDrive(archivos, ex.data);
+    await borrarFilas(sb, "conta_gastos", quitar);
+    const quedan = ex.data.filter((g) => !quitar.includes(g));
+    const ya = new Set(quedan.map((g) => idDeUrl(g.archivo_url)).filter((id) => id && !cambiados.has(id)));
+    const claves = new Set(quedan.filter((g) => g.factura && !cambiados.has(idDeUrl(g.archivo_url))).map((g) => normaliza(g.proveedor) + "|" + normaliza(g.factura)));
     const nuevos = archivos.filter((f) => !ya.has(f.id) && /pdf|image\//.test(f.mimeType));
-    if (!nuevos.length) return { revisados: archivos.length, nuevas: [], revisar: [], omitidas: [] };
+    const quitadas = quitar.map((g) => ({ proveedor: g.proveedor || g.concepto, total_cents: g.total_cents }));
+    if (!nuevos.length) return { revisados: archivos.length, nuevas: [], revisar: [], omitidas: [], quitadas };
 
     const insertar = [], nuevas = [], revisar = [], omitidas = [];
     let n = 0;
@@ -472,6 +518,10 @@
       if (!textoOk) {
         filas = [{ fecha: (f.createdTime || "").slice(0, 10), concepto: "REVISAR: " + f.name, proveedor: "Sin identificar", categoria: "Otros", base_cents: 0, iva_rate: 0, iva_cents: 0, total_cents: 0, forma_pago: "banco", factura: f.name.replace(/\.[a-z0-9]+$/i, ""), notas: "Es una foto o un PDF sin texto: no lo puedo leer solo. Complétalo a mano." }];
       }
+      if (cambiados.has(f.id)) {
+        if (!textoOk) continue; // no se puede leer la versión nueva: se deja lo que había
+        await borrarFilas(sb, "conta_gastos", cambiados.get(f.id));
+      }
       // Misma factura ya apuntada por otro archivo: no se duplica
       const k = normaliza(filas[0].proveedor) + "|" + normaliza(filas[0].factura);
       if (filas[0].factura && claves.has(k) && textoOk) { omitidas.push({ archivo: f.name, motivo: "ya estaba apuntada (mismo proveedor y número)" }); continue; }
@@ -488,7 +538,7 @@
       if (r.error) throw new Error("No se han podido guardar los gastos: " + r.error.message);
       if (typeof r.data === "number" && r.data < insertar.length) omitidas.push({ archivo: "", motivo: `${insertar.length - r.data} fila(s) ya las había apuntado otra persona` });
     }
-    return { revisados: archivos.length, nuevas, revisar, omitidas };
+    return { revisados: archivos.length, nuevas, revisar, omitidas, quitadas };
   }
 
   return { parseFactura, parseEmitida, sincronizar, conectar: pedirToken, tokenActual: () => (token && Date.now() < caduca ? { token, caduca } : null), hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };

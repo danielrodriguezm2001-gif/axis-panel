@@ -2014,7 +2014,12 @@ async function sincronizarFacturasDrive({ caja, interactivo, onEstado }) {
     const n = r.nuevas.length + r.revisar.length;
     const ing = r.ingresos || { nuevas: [], revisar: [], revisados: 0 };
     const ni = ing.nuevas.length + ing.revisar.length;
-    if (!n && !ni) return `Facturas de Drive al día (${r.revisados} de gastos y ${ing.revisados} emitidas revisadas, ninguna nueva).${ing.error ? " ⚠️ Facturas emitidas: " + ing.error : ""}`;
+    const quitadas = [...(r.quitadas || []), ...(ing.quitadas || [])];
+    const eurQ = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
+    const avisoQuitadas = quitadas.length ? `🗑️ ${quitadas.length} apunte(s) quitado(s) porque su factura está en la papelera de Drive: ${quitadas.map((x) => `${x.proveedor} ${eurQ(x.total_cents)}`).join(" · ")}.` : "";
+    const repetidas = (r.omitidas || []).filter((x) => x.archivo);
+    const avisoRepetidas = repetidas.length ? `⚠️ Sin apuntar por tener el mismo número que otra: ${repetidas.map((x) => x.archivo).join(", ")}.` : "";
+    if (!n && !ni && !quitadas.length && !repetidas.length) return `Facturas de Drive al día (${r.revisados} de gastos y ${ing.revisados} emitidas revisadas, ninguna nueva).${ing.error ? " ⚠️ Facturas emitidas: " + ing.error : ""}`;
     const eur = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
     const trozos = [];
     if (n) {
@@ -2026,6 +2031,8 @@ async function sincronizarFacturasDrive({ caja, interactivo, onEstado }) {
       trozos.push(`✅ ${ing.nuevas.length} factura(s) emitida(s) nueva(s): ${ing.nuevas.map((x) => `${x.numero || x.archivo} ${eur(x.total_cents)}`).join(" · ") || "–"}.`);
       if (ing.revisar.length) trozos.push(`⚠️ ${ing.revisar.length} factura(s) emitida(s) para revisar a mano.`);
     }
+    if (avisoQuitadas) trozos.push(avisoQuitadas);
+    if (avisoRepetidas) trozos.push(avisoRepetidas);
     if (ing.error) trozos.push("⚠️ Facturas emitidas: " + ing.error);
     return trozos.join(" ");
   } catch (e) {
