@@ -2104,7 +2104,7 @@ function GestoriaTab({ payments, caja, irASync }) {
   const pct = (a, b) => b > 0 ? `${Math.round(a / b * 100)} %` : "–";
   const resumenTexto = (ym, d) => [
     `Facturación ${monthLabel(ym)}`,
-    `Total cobrado${sinEfectivo ? " (sin efectivo)" : ""}: ${eur(d.total)} (${d.nCobros} cobros${sinEfectivo ? "" : "; en efectivo " + eur(d.efectivo)})`,
+    sinEfectivo ? `Total cobrado: ${eur(d.total)}` : `Total cobrado: ${eur(d.total)} (${d.nCobros} cobros; en efectivo ${eur(d.efectivo)})`,
     `Con factura: ${eur(d.conFra)} (${d.nFras} facturas; base ${eur(d.base)} + IVA ${eur(d.iva)})`,
     `Sin factura: ${eur(d.sinFra)}`,
     "",
