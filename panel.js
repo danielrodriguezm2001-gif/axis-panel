@@ -1754,7 +1754,8 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
 const GRUPOS_NAV = [
   { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
   { id: "kpis", label: "KPIs", ico: "kpis", items: [["kpis", "KPIs"]] },
-  { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"]] },
+  { id: "efectivo", label: "Caja", ico: "efectivo", items: [["cajaapp", "Caja"]] },
+  { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["tarifas", "Tarifas"]] },
   { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["conta", "Resultado e IVA"], ["gastos", "Gastos"], ["gestoria", "Facturaci\xF3n"]] },
   { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
   { id: "gestion", label: "Clientes y bonos", ico: "gestion", items: [["gestion", "Gesti\xF3n"]] },
@@ -1763,6 +1764,7 @@ const GRUPOS_NAV = [
 // Iconos de línea del menú (heredan el color del texto).
 const ICONOS_NAV = {
   agenda: [["rect", { x: 3, y: 4.5, width: 18, height: 16.5, rx: 2.5 }], ["path", { d: "M3 9.5h18M8 2.5v4M16 2.5v4" }]],
+  efectivo: [["rect", { x: 2.5, y: 6, width: 19, height: 13, rx: 2.5 }], ["circle", { cx: 12, cy: 12.5, r: 2.8 }], ["path", { d: "M5.5 9.5v.01M18.5 15.5v.01" }]],
   economico: [["path", { d: "M3 20.5h18M6.5 17V11M11.5 17V6.5M16.5 17v-8" }]],
   kpis: [["path", { d: "M3 17l5.5-6 4 3.5L21 6" }], ["path", { d: "M15 6h6v6" }]],
   contabilidad: [["path", { d: "M6 3h9l4 4v14H6z" }], ["path", { d: "M14.5 3v4.5H19M9 12h7M9 16h7" }]],
