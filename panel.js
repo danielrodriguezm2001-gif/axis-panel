@@ -2179,6 +2179,7 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
   const mesHoy = hoy.slice(0, 7);
   const [mes, setMes] = useState(mesHoy);
   const [kpi, setKpi] = useState("fact");
+  const [hov, setHov] = useState(null);
   const mueve = (ym, n) => {
     const [y, m] = ym.split("-").map(Number);
     const d = new Date(y, m - 1 + n, 1);
@@ -2267,33 +2268,69 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
     return h("div", { className: "kp-mini", "aria-hidden": "true" }, vals.map((v, i) => h("i", { key: i, style: { height: `${v == null ? 6 : Math.max(8, Math.abs(v) / max * 100)}%`, background: v == null ? "#E3E9E6" : k.c, opacity: i === vals.length - 1 ? 1 : 0.35 } })));
   };
 
-  // Gráfica de evolución del KPI elegido
+  // Gráfica de evolución del KPI elegido (mismo estilo que la de Contabilidad)
   const grafica = (() => {
-    const W = 780, H = 250, izq = 10, der = 10, arriba = 28, abajo = 28;
+    const W = 780, H = 300, izq = 50, der = 8, arriba = 30, abajo = 40;
+    const alto = H - arriba - abajo;
     const vals = datos.meses.map((m) => datos.serie[m][def.id]);
-    const max = Math.max(...vals.map((v) => v == null ? 0 : v), 0), min = Math.min(...vals.map((v) => v == null ? 0 : v), 0);
-    const rango = max - min || 1;
-    const y = (v) => arriba + (max - v) / rango * (H - arriba - abajo);
-    const paso = (W - izq - der) / Math.max(datos.meses.length, 1), bw = Math.min(46, paso * 0.56);
-    return h("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": `Evolución de ${def.t}`, style: { display: "block", maxHeight: 300 } },
-      h("line", { x1: izq, x2: W - der, y1: y(0), y2: y(0), stroke: "#C9D6CF" }),
-      datos.meses.map((m, i) => {
-        const v = vals[i], cx = izq + paso * i + paso / 2, sel = m === mes;
-        const alto = v == null ? 0 : Math.abs(y(v) - y(0));
-        return h("g", { key: m, style: { cursor: "pointer" }, onClick: () => setMes(m) },
-          h("title", null, `${monthLabel(m)}: ${kpiFmt(v, def.f)}`),
-          h("rect", { x: cx - paso / 2 + 2, y: 4, width: paso - 4, height: H - 8, rx: 10, fill: sel ? "#E3F0EF" : "transparent" }),
-          v != null && h("rect", { x: cx - bw / 2, y: v >= 0 ? y(v) : y(0), width: bw, height: Math.max(alto, v === 0 ? 0 : 2), rx: 6, fill: v < 0 ? C_BAD : def.c, opacity: sel ? 1 : m === mesHoy ? 0.35 : 0.6 }),
-          h("text", { x: cx, y: v != null && v < 0 ? y(0) - 6 : (v == null ? y(0) : y(v)) - 7, textAnchor: "middle", fontSize: 11.5, fontWeight: sel ? 800 : 600, fill: sel ? C_INK : C_MUTED }, kpiFmt(v, def.f)),
-          h("text", { x: cx, y: H - 9, textAnchor: "middle", fontSize: 11.5, fontWeight: sel ? 700 : 500, fill: sel ? "#2F6F6D" : C_MUTED }, corto(m) + (m === mesHoy ? "*" : "")));
-      }));
+    const nums = vals.filter((v) => v != null && isFinite(v));
+    // Escala con números redondos; admite negativos (resultado)
+    const maxD = Math.max(0, ...nums), minD = Math.min(0, ...nums);
+    const rango0 = (maxD - minD) || 1;
+    const bruto = rango0 / 4, mag = Math.pow(10, Math.floor(Math.log10(bruto)));
+    const pasoY = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((x) => x >= bruto) || mag * 10;
+    const maxV = Math.ceil(maxD / pasoY - 1e-9) * pasoY || pasoY, minV = Math.floor(minD / pasoY + 1e-9) * pasoY;
+    const marcas = [];
+    for (let v = minV; v <= maxV + pasoY / 2; v += pasoY) marcas.push(Math.round(v * 1e6) / 1e6);
+    const y = (v) => arriba + (maxV - v) / (maxV - minV) * alto;
+    const eje = (v) => def.f === "pct" ? `${Math.round(v * 100)} %` : Math.abs(v) >= 1e3 ? `${(v / 1e3).toLocaleString("es-ES", { maximumFractionDigits: 1 })} k` : v.toLocaleString("es-ES", { maximumFractionDigits: 1 });
+    const paso = (W - izq - der) / Math.max(datos.meses.length, 1), bw = Math.min(34, paso * 0.5);
+    // Barra con las esquinas del extremo redondeadas
+    const barra = (x, v, fill, opacidad) => {
+      const y0 = y(0), y1 = y(v), hh = Math.abs(y0 - y1);
+      if (hh <= 0.5) return null;
+      const r = Math.min(7, bw / 2, hh), d = v >= 0 ? 1 : -1;
+      return h("path", { d: `M${x},${y0} V${y1 + d * r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 + d * r} V${y0} Z`, fill, opacity: opacidad });
+    };
+    const hv = hov != null ? datos.meses[hov] : null;
+    const antes = hov != null && hov > 0 ? vals[hov - 1] : null;
+    return h("div", { style: { position: "relative" } },
+      h("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": `Evolución de ${def.t}`, style: { display: "block", maxHeight: 360 }, onMouseLeave: () => setHov(null) },
+        h("defs", null,
+          h("linearGradient", { id: "kg-" + def.id, x1: 0, y1: 0, x2: 0, y2: 1 }, h("stop", { offset: "0%", stopColor: def.c, stopOpacity: 0.78 }), h("stop", { offset: "100%", stopColor: def.c, stopOpacity: 1 }))),
+        marcas.map((v) => h("g", { key: v },
+          h("line", { x1: izq, x2: W - der, y1: y(v), y2: y(v), stroke: v === 0 ? "#B9C6BF" : "#E6ECE9", strokeDasharray: v === 0 ? void 0 : "3 5" }),
+          h("text", { x: izq - 8, y: y(v) + 4, textAnchor: "end", fontSize: 11, fill: C_MUTED }, eje(v)))),
+        datos.meses.map((m, i) => {
+          const v = vals[i], cx = izq + paso * i + paso / 2, sel = m === mes;
+          return h("g", { key: m, style: { cursor: "pointer" }, onClick: () => setMes(m), onMouseEnter: () => setHov(i) },
+            h("rect", { x: cx - paso / 2 + 2, y: 6, width: paso - 4, height: H - 12, rx: 12, fill: sel ? "#E3F0EF" : hov === i ? "#F4F7F5" : "transparent" }),
+            v != null && barra(cx - bw / 2, v, v < 0 ? C_BAD : `url(#kg-${def.id})`, m === mesHoy ? 0.45 : sel || hov === i ? 1 : 0.88),
+            h("text", { x: cx, y: v != null && v < 0 ? y(v) + 15 : (v == null ? y(0) : y(v)) - 8, textAnchor: "middle", fontSize: 11.5, fontWeight: sel ? 800 : 700, fill: sel ? C_INK : C_MUTED }, kpiFmt(v, def.f)),
+            h("text", { x: cx, y: H - 15, textAnchor: "middle", fontSize: 12, fontWeight: sel ? 700 : 500, fill: sel ? "#2F6F6D" : C_MUTED }, corto(m) + (m === mesHoy ? "*" : "")));
+        })),
+      hv && h("div", { style: { position: "absolute", top: 4, left: `${Math.min(76, Math.max(2, (izq + paso * hov + paso / 2) / W * 100 - 9))}%`, background: "#12211B", color: "#fff", borderRadius: 12, padding: "9px 14px", fontSize: 12.5, boxShadow: "0 8px 22px rgba(18,33,27,.28)", pointerEvents: "none", minWidth: 160, lineHeight: 1.55 } },
+        h("div", { style: { fontWeight: 700 } }, monthLabel(hv)),
+        h("div", { style: { font: "700 22px/1.3 'Barlow Condensed','Barlow',sans-serif" } }, kpiFmt(vals[hov], def.f)),
+        antes != null && vals[hov] != null && h("div", { style: { color: "rgba(255,255,255,.7)" } }, "Mes anterior: ", kpiFmt(antes, def.f))));
+  })();
+  const resumenGraf = (() => {
+    const cerrados = datos.meses.filter((m) => m < mesHoy && datos.serie[m][def.id] != null);
+    if (!cerrados.length) return null;
+    const vals = cerrados.map((m) => datos.serie[m][def.id]);
+    const media = vals.reduce((a, v) => a + v, 0) / vals.length;
+    const mejor = cerrados.reduce((a, m) => (def.menosEsMejor ? datos.serie[m][def.id] < datos.serie[a][def.id] : datos.serie[m][def.id] > datos.serie[a][def.id]) ? m : a, cerrados[0]);
+    return h("div", { style: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 6 } },
+      h("span", { className: "ct-chip" }, h("i", { style: { display: "inline-block", width: 9, height: 9, borderRadius: 3, background: def.c, marginRight: 6 } }), def.t),
+      h("span", { className: "ct-chip" }, `Media mensual: ${kpiFmt(media, def.f)}`),
+      h("span", { className: "ct-chip ok" }, `Mejor mes: ${corto(mejor)} · ${kpiFmt(datos.serie[mejor][def.id], def.f)}`));
   })();
 
   return h("div", { className: "ct-page" },
     h("div", { className: "ct-bar" },
       h("div", { className: "ct-year" },
         h("button", { onClick: () => mes > datos.inicio && setMes(mueve(mes, -1)), "aria-label": "Mes anterior" }, "←"),
-        h("b", { className: "axis-display", style: { minWidth: 170, textAlign: "center", textTransform: "capitalize" } }, monthLabel(mes)),
+        h("b", { className: "axis-display", style: { minWidth: 170, textAlign: "center" } }, monthLabel(mes)),
         h("button", { onClick: () => mes < mesHoy && setMes(mueve(mes, 1)), "aria-label": "Mes siguiente" }, "→")),
       enCurso && h("span", { className: "ct-chip warn" }, `Mes en curso: datos hasta hoy, comparados con los mismos días de ${monthLabel(anterior).split(" ")[0].toLowerCase()}`)),
     h("div", { className: "kp-grid" }, KPI_DEF.map((k) => h("button", { key: k.id, type: "button", className: "kp-card" + (kpi === k.id ? " on" : ""), style: { "--k": k.c }, "aria-pressed": kpi === k.id, title: k.d, onClick: () => setKpi(k.id) },
@@ -2303,6 +2340,7 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
     h("section", { className: "ct-card" },
       h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, `Evolución · ${def.t}`), h("small", null, def.d)),
       grafica,
+      resumenGraf,
       h("p", { className: "ct-note" }, `* Mes en curso. Datos desde ${monthLabel(datos.inicio).toLowerCase()}, que es desde cuando hay sincronización de AimHarder; los primeros meses pueden salir bajos o con muchos «nuevos». Pulsa una barra para ver ese mes en las tarjetas.`)));
 }
 function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
@@ -3503,19 +3541,20 @@ function AxisPanel() {
     @media (prefers-reduced-motion: reduce) { .axis-syncbadge { animation:none; } }
     /* ===== KPIs ===== */
     .kp-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px; }
-    .kp-card { text-align:left; background:#fff; border:1px solid var(--line); border-radius:16px; padding:15px 17px 13px; display:grid; gap:6px; cursor:pointer; position:relative; overflow:hidden; font-family:'Barlow',sans-serif; color:var(--ink); box-shadow:0 1px 2px rgba(18,33,27,.04); transition:border-color .12s, box-shadow .12s; }
-    .kp-card::before { content:""; position:absolute; left:0; right:0; top:0; height:4px; background:var(--k); opacity:.55; }
+    .kp-card { text-align:left; background:#fff; border:1px solid var(--line); border-radius:16px; padding:15px 17px 13px 22px; display:grid; gap:6px; cursor:pointer; position:relative; overflow:hidden; font-family:'Barlow',sans-serif; color:var(--ink); box-shadow:0 1px 2px rgba(18,33,27,.04); transition:border-color .12s, box-shadow .12s, transform .12s; }
+    .kp-card::before { content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:var(--k); }
     .kp-card:hover { border-color:var(--k); }
-    .kp-card.on { border-color:var(--k); box-shadow:0 0 0 2px var(--k); }
-    .kp-card.on::before { opacity:1; }
+    .kp-card:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(18,33,27,.08); }
+    .kp-card.on { border-color:var(--k); box-shadow:0 0 0 2px var(--k), 0 8px 20px rgba(18,33,27,.08); background:linear-gradient(180deg,#fff 40%,#F4F8F7); }
     .kp-t { font-size:11.5px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
     .kp-v { font:700 32px/1.1 'Barlow Condensed','Barlow',sans-serif; }
     .kp-pie { display:flex; justify-content:space-between; align-items:flex-end; gap:8px; min-height:26px; }
-    .kp-delta { font-size:12.5px; font-weight:600; color:var(--muted); }
-    .kp-delta.bien { color:#2E7D4F; }
-    .kp-delta.mal { color:#B23A3A; }
+    .kp-delta { font-size:12px; font-weight:700; color:var(--muted); background:var(--soft); border-radius:999px; padding:3px 9px; white-space:nowrap; }
+    .kp-delta.bien { color:#1F6B3F; background:#E6F3EB; }
+    .kp-delta.mal { color:#9B2C2C; background:#FBEAEA; }
     .kp-mini { display:flex; align-items:flex-end; gap:3px; height:26px; flex:none; }
-    .kp-mini i { display:block; width:6px; border-radius:2px; }
+    .kp-mini i { display:block; width:6px; border-radius:4px 4px 1px 1px; }
+    @media (prefers-reduced-motion: reduce) { .kp-card { transition:none; } .kp-card:hover { transform:none; } }
     @media (max-width: 900px) { .kp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .kp-v { font-size:26px; } .kp-mini { display:none; } }
     /* ===== Menú lateral corporativo: fondo negro, logo y verde Axis ===== */
     .axis-subitems { display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 22px; padding-left:12px; border-left:1px solid rgba(255,255,255,.14); }
