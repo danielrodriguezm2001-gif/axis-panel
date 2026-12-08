@@ -1937,7 +1937,7 @@ function ivaDeCobro(p, areaDe) {
   return a === "Fisioterapia" || a === "Nutrici\xF3n" || a === "Psicolog\xEDa" ? 0 : 0.21;
 }
 const CATEGORIAS_CONTA = ["Alquiler", "Suministros (luz, agua, internet)", "Material y equipamiento", "Mantenimiento y limpieza", "Pagos a entrenadores", "N\xF3minas y Seguridad Social", "Seguros", "Gestor\xEDa y asesor\xEDa", "Software y suscripciones", "Marketing y publicidad", "Formaci\xF3n", "Impuestos y tasas", "Bancos y comisiones", "Otros"];
-const FORMAS_GASTO = [["banco", "Transferencia / banco"], ["tarjeta", "Tarjeta"], ["domiciliado", "Domiciliado"], ["efectivo", "Efectivo"]];
+const FORMAS_GASTO = [["banco", "Transferencia / banco"], ["tarjeta", "Tarjeta"], ["domiciliado", "Domiciliado"], ["efectivo", "Efectivo"], ["socios", "Pagado por un socio (no sale del banco)"]];
 const MESES_C = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
 // Gastos de empresa (conta_gastos) y gastos en efectivo de la Caja (caja_gastos), en tiempo real.
@@ -2396,7 +2396,7 @@ function KpisTab({ payments, sessions, caja, nowMin }) {
       h("p", { className: "ct-note" }, `* Mes en curso. Datos desde ${monthLabel(datos.inicio).toLowerCase()}, que es desde cuando hay sincronización de AimHarder; los primeros meses pueden salir bajos o con muchos «nuevos». Pulsa una barra para ver ese mes en las tarjetas.`)));
 }
 // ---------- Saldo del banco (en Contabilidad), como el «Efectivo inicial» de la Caja pero para el banco:
-// se apunta cuánto había en una fecha y desde ahí suma los cobros y resta los gastos que no son en efectivo.
+// se apunta cuánto había en una fecha y desde ahí suma los cobros y resta los gastos pagados desde el banco (ni efectivo ni pagados por un socio).
 function importeACents(txt) {
   let s = String(txt).replace(/[\s€]/g, "");
   if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
@@ -2430,7 +2430,7 @@ function SaldoBanco({ payments, gastos, caja, box }) {
   const cuenta = (fecha) => punto && fecha && fecha >= punto.fecha && fecha <= hoy;
   let entradas = 0, salidas = 0;
   for (const p of payments) if (p.st === "fin" && p.met !== "efectivo" && cuenta(p.d)) entradas += Math.round(p.amt * 100);
-  for (const g of gastos) if (g.forma_pago !== "efectivo" && cuenta(g.fecha)) salidas += g.total_cents;
+  for (const g of gastos) if (g.forma_pago !== "efectivo" && g.forma_pago !== "socios" && cuenta(g.fecha)) salidas += g.total_cents;
   const ahora = punto ? punto.cents + entradas - salidas : null;
   const eur = (c) => eurC(c / 100);
 
@@ -2461,7 +2461,7 @@ function SaldoBanco({ payments, gastos, caja, box }) {
       : punto === null ? "Apunta abajo cuánto había en el banco y en qué fecha." : "Leyendo…"),
     caja.rol === "admin" && h("details", { style: { marginTop: 12 } },
       h("summary", { style: { cursor: "pointer", fontWeight: 600, fontSize: 14 } }, "Saldo inicial del banco"),
-      h("p", { style: { margin: "10px 0", fontSize: 13, color: C_MUTED } }, "Cuánto había en el banco en una fecha concreta. Desde ese día (incluido) se suman los cobros y se restan los gastos que no son en efectivo; lo anterior se ignora."),
+      h("p", { style: { margin: "10px 0", fontSize: 13, color: C_MUTED } }, "Cuánto había en el banco en una fecha concreta. Desde ese día (incluido) se suman los cobros y se restan los gastos pagados desde el banco (no los de efectivo ni los pagados por un socio); lo anterior se ignora."),
       h("form", { onSubmit: guardar, style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" } },
         h("label", { style: lbl }, "Saldo en el banco (€)", h("input", { className: "axis-input", inputMode: "decimal", value: form.imp, onChange: (e) => setForm({ ...form, imp: e.target.value }) })),
         h("label", { style: lbl }, "En la fecha", h("input", { type: "date", className: "axis-input", value: form.fecha, max: hoy, onChange: (e) => setForm({ ...form, fecha: e.target.value }) })),
@@ -2494,7 +2494,7 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
       const base = p.amt / (1 + rate);
       m.push({ tipo: "in", fecha: p.d, total: p.amt, base, iva: p.amt - base, efectivo: p.met === "efectivo", area: areaDe(p).area, concepto: p.co || p.cat, quien: p.cl });
     }
-    for (const g of conta.gastos) m.push({ tipo: "out", fecha: g.fecha, total: g.total_cents / 100, base: g.base_cents / 100, iva: g.iva_cents / 100, efectivo: g.forma_pago === "efectivo", cat: g.categoria, concepto: g.concepto, quien: g.proveedor, g });
+    for (const g of conta.gastos) m.push({ tipo: "out", fecha: g.fecha, total: g.total_cents / 100, base: g.base_cents / 100, iva: g.iva_cents / 100, efectivo: g.forma_pago === "efectivo", socio: g.forma_pago === "socios", cat: g.categoria, concepto: g.concepto, quien: g.proveedor, g });
     for (const g of conta.cajaGastos) {
       if (g.estado && g.estado !== "pagado") continue;
       m.push({ tipo: "out", fecha: g.fecha, total: g.total_cents / 100, base: g.base_cents / 100, iva: g.iva_cents / 100, efectivo: true, cat: g.categoria, concepto: g.concepto, quien: g.proveedor, caja: true });
@@ -2678,7 +2678,7 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
         esGastos && h("div", null,
           gasMes.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED } }, conta.listo ? "Sin gastos este mes." : "Entra en la Caja para ver los gastos.") : h("div", null, gasMes.map((x, i) => h("div", { key: (x.g && x.g.id) || "c" + i, style: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13, padding: "6px 0", borderBottom: "1px solid #EDF1EF" } },
             h("span", { style: { color: C_MUTED, minWidth: 64 } }, fmtDMY(x.fecha)),
-            h("span", { style: { flex: "1 1 160px" } }, h("b", null, x.concepto), x.quien ? ` \xB7 ${x.quien}` : "", h("div", { style: { fontSize: 11, color: C_MUTED } }, x.cat, x.caja ? " \xB7 Caja (efectivo)" : x.efectivo ? " \xB7 efectivo" : "", x.g && x.g.factura ? ` \xB7 Fra. ${x.g.factura}` : "", x.g && Number(x.g.iva_rate) ? ` \xB7 IVA ${x.g.iva_rate} %` : "")),
+            h("span", { style: { flex: "1 1 160px" } }, h("b", null, x.concepto), x.quien ? ` \xB7 ${x.quien}` : "", h("div", { style: { fontSize: 11, color: C_MUTED } }, x.cat, x.caja ? " \xB7 Caja (efectivo)" : x.efectivo ? " \xB7 efectivo" : x.socio ? " \xB7 pagado por un socio" : "", x.g && x.g.factura ? ` \xB7 Fra. ${x.g.factura}` : "", x.g && Number(x.g.iva_rate) ? ` \xB7 IVA ${x.g.iva_rate} %` : "")),
             x.g && x.g.archivo_url && h("a", { href: x.g.archivo_url, target: "_blank", rel: "noopener", style: { fontSize: 12, color: "#2563EB" } }, "Factura ↗"),
             h("b", null, eurC(imp(x))),
             x.g && caja.puedeEditar && h("button", { type: "button", className: "axis-btn ghost", style: { padding: "2px 8px", fontSize: 12 }, onClick: () => editar(x.g) }, "Editar"),
