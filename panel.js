@@ -2938,6 +2938,11 @@ function AxisPanel() {
     try { localStorage.setItem("axis-tab", t); const u = JSON.parse(localStorage.getItem("axis-ultima") || "{}"); u[GRUPO_DE[t]] = t; localStorage.setItem("axis-ultima", JSON.stringify(u)); } catch (e) { /* sin guardar */ }
     try { window.scrollTo({ top: 0 }); } catch (e) { /* nada */ }
   };
+  useEffect(() => {
+    const ir = (e) => { if (e.detail && GRUPO_DE[e.detail]) setTab(e.detail); };
+    window.addEventListener("axis-ir-a", ir);
+    return () => window.removeEventListener("axis-ir-a", ir);
+  }, []);
   const [loaded, setLoaded] = useState(false);
   const [selected, setSelected] = useState({});
   const [sendState, setSendState] = useState({ status: "idle", msg: "" });

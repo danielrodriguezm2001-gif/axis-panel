@@ -14,7 +14,6 @@
  * (normName, productOf, catFromConcept, creatorId, todayISO) solo al ejecutarse.
  */
 (function () {
-  const URL_CAJA = "https://danielrodriguezm2001-gif.github.io/axis-caja/";
   const SB_URL = "https://jakvmfippiakvfgvzeam.supabase.co";
   const SB_KEY = "sb_publishable_OYbWV66QORfVoj0Gj0NqIw_mkPSgiYQ"; // clave pública: los permisos los da RLS
   const TOLERANCIA_DIAS = 7;
@@ -254,7 +253,7 @@
       msg && h("p", { style: { margin: 0, fontSize: 13, color: BAD } }, msg));
   }
 
-  const enlaceCaja = h("a", { href: URL_CAJA, target: "_blank", rel: "noopener", style: { color: "#2563EB", fontSize: 13 } }, "Abrir la Caja ↗");
+  const enlaceCaja = h("a", { href: "#caja", onClick: (e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent("axis-ir-a", { detail: "cajaapp" })); }, style: { color: "#2563EB", fontSize: 13 } }, "Abrir la Caja →");
 
   const FAM_CORTA = { "Entrenamiento personal": "EP", "Fisioterapia": "Fisio", "Nutrición": "Nutri", "Performance Group": "PG", "Valoración inicial": "Valoración", "Online": "Online", "Viaje": "Viaje" };
 
